@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<script>
+// TEST COPY: keep all storage in memory, so nothing is saved and every open starts fresh.
+(function(){const m={};const mem={getItem:k=>Object.prototype.hasOwnProperty.call(m,k)?m[k]:null,setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>{delete m[k]},clear:()=>{for(const k in m)delete m[k]},key:i=>Object.keys(m)[i]??null,get length(){return Object.keys(m).length}};
+try{Object.defineProperty(window,'localStorage',{value:mem,configurable:true});}catch(e){}
+try{Object.defineProperty(window,'sessionStorage',{value:mem,configurable:true});}catch(e){}})();
+</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="theme-color" content="#e9e6e0">
@@ -9,6 +15,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Investment Portfolio Tracker">
 <title>Investment Portfolio Tracker</title>
+<meta name="claude:search" content="Test copy of a private-lending investment tracker with dashboard, deals, payments, analytics, reports, capital and setup screens. Opens on built-in sample deals so new calculation fixes can be tried. Dark finance dashboard with gold accents.">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 <script>
 // Theme: light by default, dark when chosen (remembered on this device)
@@ -306,15 +313,13 @@ body{font-family:'Manrope',-apple-system,'Segoe UI',sans-serif;font-size:14px}
 @media (max-width:719px){.pb-tools .sw{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
-<link rel="manifest" href="manifest.json">
-<link rel="icon" href="favicon-32.png" sizes="32x32">
-<link rel="apple-touch-icon" href="apple-touch-icon.png">
+
 <meta name="application-name" content="Portfolio Tracker">
 <script>
 // Real same-origin service worker file (not a Blob URL — Blob-URL registration is unreliable on
 // Android Chrome in particular). Silently does nothing if unsupported or served from file:// —
 // Service Workers require http(s), so this only activates once hosted (e.g. GitHub Pages).
-if('serviceWorker' in navigator){
+if(false){
   navigator.serviceWorker.register('sw.js', {scope: './'})
     .then(()=>console.log('SW registered'))
     .catch(e=>console.warn('SW registration failed:', e));
@@ -4232,6 +4237,29 @@ function migratePaymentsIfNeeded(){
 }
 
 // App starts locked — data is loaded, migrated and rendered by finishUnlock()
+</script>
+<script>
+// TEST COPY boot: opens straight on the built-in starting data, with sync and locking turned off.
+{
+  window.connectSync=window.syncPushNow=window.syncPullNow=async function(){showToast('Sync is off in this test copy',true);};
+  window.lockApp=function(){};
+  const bar=document.createElement('div');
+  bar.textContent='Test copy of the new version · built-in starting data · nothing here is saved or synced';
+  bar.style.cssText='position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#C9A84C;color:#000;font:600 12px/1.4 Inter,system-ui,sans-serif;text-align:center;padding:5px 8px;pointer-events:none';
+  document.body.appendChild(bar);
+  const boot=()=>{try{
+    _sessionKey=null;
+    adoptState(JSON.stringify(defaultState()));
+    _lastSavedJSON=JSON.stringify(state);_historyCache=[];_snapshotsCache=[];_undoStack=[];
+    migratePaymentsIfNeeded();
+    _unlocked=true;markActive();
+    document.getElementById('lock-screen').style.display='none';
+    document.getElementById('app').style.display='flex';
+    currentPortfolio='all';currentTab='dashboard';
+    render();
+  }catch(e){document.body.insertAdjacentHTML('afterbegin','<div style="padding:16px;color:#f85149;font:14px system-ui">Test copy could not start: '+String(e&&e.message||e).replace(/[<>&]/g,'')+'</div>');}};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+}
 </script>
 </body>
 </html>
