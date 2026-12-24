@@ -813,7 +813,16 @@ function syncSectionHTML(){
 // PORTFOLIO HELPERS
 function pData(pid){return state[pid]||{investments:[],payments:[],nextInvId:1,nextPayId:1};}
 function pInfo(pid){return state.portfolios.find(p=>p.id===pid)||{id:pid,name:pid,color:'#8B949E',owner:''};}
-function invPaymentsFor(pid,invId){return pData(pid).payments.filter(p=>p.investmentId===invId);}
+// Payments logged against a deal, plus (Fix 2) one automatic "rolled over" receipt when a linked
+// rollover deal has started: the parent's remaining full return moves into the new deal, so the
+// parent closes and the pool sees that money come back in for the money going out.
+function realPaymentsFor(pid,invId){return pData(pid).payments.filter(p=>p.investmentId===invId);}
+function invPaymentsFor(pid,invId){
+  const real=realPaymentsFor(pid,invId);
+  const inv=pData(pid).investments.find(i=>i.id===invId);
+  const r=inv?rolloverReceiptFor(pid,inv):null;
+  return r?real.concat([r]):real;
+}
 function actualProfit(pid,inv){return invPaymentsFor(pid,inv.id).reduce((s,p)=>s+Number(p.profit||0),0);}
 function outstandingFor(pid,inv){
   const totalReceived=invPaymentsFor(pid,inv.id).reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0);
@@ -823,6 +832,157 @@ function outstandingFor(pid,inv){
 function principalOutstanding(pid,inv){
   const paid=invPaymentsFor(pid,inv.id).reduce((s,p)=>s+Number(p.principal||0),0);
   return Math.max(0,Number(inv.deployed)-paid);
+}
+function receivedFor(pid,inv){return invPaymentsFor(pid,inv.id).reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0);}
+
+// ---------- Fix 1: deals that haven't started yet ----------
+// A deal whose start date is after today is "Not started": it can't be paid or late yet, so it is
+// left out of active, outstanding, overdue, concentration and performance totals.
+function dayStart(d){const x=new Date(d);x.setHours(0,0,0,0);return x;}
+function isNotStarted(inv){return!!inv.date&&dayStart(inv.date)>dayStart(new Date());}
+function hasStarted(inv){return!isNotStarted(inv);}
+
+// ---------- Fix 2: rollovers ----------
+// inv.rolloverOf = id of the deal (same portfolio) whose full return rolls into this one.
+function rolloverParent(pid,inv){
+  if(inv.rolloverOf==null||inv.rolloverOf==='')return null;
+  return pData(pid).investments.find(i=>i.id===Number(inv.rolloverOf)&&i.id!==inv.id)||null;
+}
+function rolloverChild(pid,inv){
+  return pData(pid).investments.find(c=>c.id!==inv.id&&c.rolloverOf!=null&&c.rolloverOf!==''&&Number(c.rolloverOf)===inv.id)||null;
+}
+// What the parent still owes in full (principal + full-term profit − logged payments)
+function rollableAmount(pid,parent){
+  const real=realPaymentsFor(pid,parent.id);
+  const rec=real.reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0);
+  return Math.max(0,Number(parent.deployed)+expectedProfit(parent)-rec);
+}
+function rolloverReceiptFor(pid,inv){
+  const child=rolloverChild(pid,inv);
+  if(!child||isNotStarted(child))return null;
+  const amt=rollableAmount(pid,inv);
+  if(amt<=0.01)return null;
+  const recP=realPaymentsFor(pid,inv.id).reduce((s,p)=>s+Number(p.principal||0),0);
+  const pr=Math.min(amt,Math.max(0,Number(inv.deployed)-recP));
+  return{id:'roll-'+child.id,investmentId:inv.id,company:inv.company,principal:+pr.toFixed(3),profit:+(amt-pr).toFixed(3),date:child.date,notes:'Rolled over into '+child.company,rollover:true};
+}
+function rolloverReceiptsAll(){
+  return state.portfolios.flatMap(p=>pData(p.id).investments.map(i=>rolloverReceiptFor(p.id,i)).filter(Boolean));
+}
+// Fresh cash a deal needs: a rollover only needs whatever it adds on top of the money rolled in.
+function newMoney(pid,inv){
+  const par=rolloverParent(pid,inv);
+  if(!par)return Number(inv.deployed)||0;
+  return Math.max(0,(Number(inv.deployed)||0)-rollableAmount(pid,par));
+}
+// Deals that look like an unlinked rollover: same portfolio, starts the day another deal matures,
+// for (about) that deal's full return. Only suggested; nothing is linked until you tap Link.
+function rolloverSuggestions(){
+  const out=[];
+  state.portfolios.forEach(p=>{
+    const invs=pData(p.id).investments;
+    invs.forEach(c=>{
+      if(rolloverParent(p.id,c)||!c.date)return;
+      const par=invs.find(x=>{
+        if(x.id===c.id||rolloverChild(p.id,x))return false;
+        const m=maturityDate(x);if(!m)return false;
+        if(dayStart(m).getTime()!==dayStart(c.date).getTime())return false;
+        const full=Number(x.deployed)+expectedProfit(x);
+        return Math.abs(full-Number(c.deployed))<=Math.max(1,Number(c.deployed)*0.005);
+      });
+      if(par)out.push({pid:p.id,pname:p.name,child:c,parent:par});
+    });
+  });
+  return out;
+}
+function linkRollover(pid,childId,parentId){
+  const c=pData(pid).investments.find(i=>i.id===childId);
+  if(!c)return;
+  c.rolloverOf=parentId;
+  saveState();
+  const s=rolloverSuggestions();
+  if(s.length)openRolloverSuggestions();else closeModal();
+  render();showToast('Rollover linked ✓');
+}
+function openRolloverSuggestions(){
+  const s=rolloverSuggestions();
+  if(!s.length){showToast('No unlinked rollovers found');return;}
+  showModal('<div class="modal-handle"></div><div class="modal-title">Link rollovers</div>'
+    +'<div style="color:var(--muted);font-size:13px;line-height:1.6;margin-bottom:12px">These deals start the day another deal matures, for that deal\'s full return. Linking stops the rolled money counting as new money, and closes the earlier deal when the new one starts.</div>'
+    +s.map(x=>'<div class="card" style="padding:10px 12px;margin-bottom:8px"><div style="color:var(--text);font-size:13px;font-weight:700">'+escHTML(x.child.company)+'</div>'
+      +'<div style="color:var(--muted);font-size:12px;margin:2px 0 8px">rolls over from '+escHTML(x.parent.company)+' · '+escHTML(x.pname)+' · starts '+fmtDate(x.child.date)+'</div>'
+      +'<button class="btn btn-gold" style="margin:0;padding:8px" onclick="linkRollover(\''+x.pid+'\','+x.child.id+','+x.parent.id+')">Link</button></div>').join('')
+    +'<button class="btn btn-ghost" onclick="closeModal()">Close</button>');
+}
+
+// ---------- Fix 5: repayment schedule ----------
+// inv.schedule: 'maturity' (default: everything at maturity, as before), 'monthly', 'quarterly'
+// (equal instalments of principal + profit) or 'profit_monthly' (profit monthly, principal at maturity).
+const SCHEDULES={maturity:'All at maturity',monthly:'Equal monthly instalments',quarterly:'Equal quarterly instalments',profit_monthly:'Monthly profit, principal at maturity'};
+function scheduleType(inv){return SCHEDULES[inv.schedule]?inv.schedule:'maturity';}
+function addMonths(d,n){const x=new Date(d);x.setMonth(x.getMonth()+n);return x;}
+function repaymentSchedule(inv){
+  const dep=Number(inv.deployed)||0,prof=expectedProfit(inv),n=Number(inv.duration)||0,t=scheduleType(inv);
+  if(!inv.date||!n)return[];
+  const start=new Date(inv.date),rows=[];
+  if(t==='monthly'||t==='quarterly'){
+    const step=t==='monthly'?1:3,k=Math.max(1,Math.ceil(n/step));
+    for(let j=1;j<=k;j++)rows.push({date:addMonths(start,Math.min(j*step,n)),principal:dep/k,profit:prof/k});
+  }else if(t==='profit_monthly'){
+    for(let j=1;j<=n;j++)rows.push({date:addMonths(start,j),principal:j===n?dep:0,profit:prof/n});
+  }else rows.push({date:addMonths(start,n),principal:dep,profit:prof});
+  rows.forEach(r=>r.amount=r.principal+r.profit);
+  return rows;
+}
+function daysUntil(d){return Math.ceil((d-new Date())/86400000);}
+// Each scheduled payment with what is still unpaid on it (payments received fill the oldest first).
+function scheduleStatus(pid,inv){
+  let left=receivedFor(pid,inv);
+  return repaymentSchedule(inv).map(r=>{
+    const paid=Math.max(0,Math.min(r.amount,left));left-=paid;
+    const unpaid=r.amount-paid,days=daysUntil(r.date);
+    return{...r,paid,unpaid:unpaid>0.01?unpaid:0,days,state:unpaid<=0.01?'Paid':days<0?'Late':'Upcoming'};
+  });
+}
+function dueBy(inv,asOf){const a=asOf||new Date();return repaymentSchedule(inv).filter(r=>r.date<=a).reduce((s,r)=>s+r.amount,0);}
+
+// ---------- Fix 3: one overdue rule, used everywhere ----------
+// Overdue = an active, started deal with a scheduled payment whose date has passed and that is
+// not fully covered by what's been received (principal or profit). With the default schedule this
+// is "money still owed past maturity", the rule Dashboard already used.
+function overdueInfo(pid,inv){
+  if(effectiveStatus(pid,inv)!=='Active')return null;
+  const late=scheduleStatus(pid,inv).filter(r=>r.state==='Late');
+  if(!late.length)return null;
+  const amount=late.reduce((s,r)=>s+r.unpaid,0);
+  return{amount,since:late[0].date,days:-late[0].days};
+}
+function nextDueInfo(pid,inv){
+  if(effectiveStatus(pid,inv)!=='Active')return null;
+  const r=scheduleStatus(pid,inv).find(x=>x.state==='Upcoming');
+  return r?{date:r.date,amount:r.unpaid,days:r.days}:null;
+}
+
+// ---------- Fix 4: outstanding split into principal and profit ----------
+// Profit earned to date accrues evenly from the start date to maturity; all of it by maturity.
+function profitEarnedToDate(inv,asOf){
+  if(isNotStarted(inv))return 0;
+  const a=asOf||new Date(),start=new Date(inv.date),end=addMonths(start,Number(inv.duration)||0);
+  if(end<=start||a>=end)return expectedProfit(inv);
+  return expectedProfit(inv)*Math.max(0,(a-start)/(end-start));
+}
+// outstanding = principal + profit earned but not received + profit still to come
+function outstandingSplit(pid,inv){
+  const out=outstandingFor(pid,inv),principal=principalOutstanding(pid,inv);
+  const profitReceived=Math.max(0,receivedFor(pid,inv)-(Number(inv.deployed)-principal));
+  const earnedUnpaid=Math.min(Math.max(0,out-principal),Math.max(0,profitEarnedToDate(inv)-profitReceived));
+  return{total:out,principal,earnedUnpaid,toCome:Math.max(0,out-principal-earnedUnpaid),profitEarned:profitEarnedToDate(inv),profitReceived};
+}
+// Collected % of what was due by today (null when nothing is due yet)
+function collectedOfDue(pid,inv){
+  const due=dueBy(inv);
+  if(due<=0.01)return null;
+  return Math.min(100,receivedFor(pid,inv)/due*100);
 }
 function activeInvestments(){
   if(currentPortfolio==='all') return state.portfolios.flatMap(p=>pData(p.id).investments.map(i=>({...i,_pid:p.id,_pname:p.name,_pcolor:p.color})));
@@ -836,7 +996,7 @@ function fmtHealth(n){return'OMR '+Number(n).toLocaleString('en',{minimumFractio
 function fmtDate(d){if(!d)return'';return new Date(d).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});}
 function fmtMonthYear(d){if(!d)return'';return new Date(d).toLocaleDateString('en-GB',{month:'short',year:'2-digit'});}
 function badge(t,c){return`<span class="badge ${c}">${t}</span>`;}
-function statusBadge(s){return badge(s,s==='Active'?'badge-green':'badge-dim');}
+function statusBadge(s){return badge(s,s==='Active'?'badge-green':s==='Not started'?'badge-blue':'badge-dim');}
 function sourceBadge(s){return badge(s,s==='OD Facility'?'badge-blue':s==='Loan'?'badge-purple':'badge-gold');}
 function portfolioBadge(pid){const p=pInfo(pid);return`<span class="badge" style="background:${p.color}22;color:${p.color};border-color:${p.color}66">${p.name}</span>`;}
 function paymentStatus(pid,inv){
@@ -975,7 +1135,7 @@ function poolTotalDeployedAllTime(){
   },0);
 }
 function poolTotalReceivedAllTime(){
-  return state.portfolios.flatMap(p=>pData(p.id).payments).reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0);
+  return state.portfolios.flatMap(p=>pData(p.id).payments).concat(rolloverReceiptsAll()).reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0);
 }
 function poolTotalProfitReceived(){
   return state.portfolios.flatMap(p=>pData(p.id).payments).reduce((s,p)=>s+Number(p.profit||0),0);
@@ -1066,6 +1226,7 @@ function suggestHistoricalEquity(){
 // even if no one has manually flipped the status field. Manual "Closed" is always respected.
 function effectiveStatus(pid,inv){
   if(inv.status==='Closed')return'Closed';
+  if(isNotStarted(inv))return'Not started';
   return outstandingFor(pid,inv)<=0.01?'Closed':inv.status;
 }
 // True when principal is fully repaid but profit/interest is still outstanding
@@ -1235,7 +1396,6 @@ function renderView(){
 
 // DASHBOARD — attention first: what's working, what's due, what's late, then the detail.
 // Scope is the selected portfolio, or every portfolio in the "All" view.
-const QUIET_DAYS=90; // an active deal with no receipt for this long is worth a follow-up
 function dashScope(){
   const ports=currentPortfolio==='all'?state.portfolios:state.portfolios.filter(p=>p.id===currentPortfolio);
   const invs=ports.flatMap(p=>pData(p.id).investments.map(i=>({...i,_pid:p.id,_pname:p.name,_pcolor:p.color})));
@@ -1246,23 +1406,13 @@ function lastReceiptDate(pid,inv){
   const ds=invPaymentsFor(pid,inv.id).filter(p=>Number(p.principal||0)+Number(p.profit||0)>0).map(p=>new Date(p.date));
   return ds.length?new Date(Math.max(...ds)):null;
 }
-// Deals needing a follow-up: past maturity with money outstanding, maturing within 30 days,
-// or active but silent (no receipt) for QUIET_DAYS or more.
+// Deals needing a follow-up: a scheduled payment is late, or one falls due within 30 days.
+// (Fix 5 replaced the old "nothing received in 90 days" rule, which ignored each deal's terms.)
 function dashActionItems(invs){
-  const now=new Date();
   const col=collectionsList(invs);
-  const seen=new Set();
   const items=[];
-  col.overdue.forEach(i=>{seen.add(i._pid+'|'+i.id);items.push({inv:i,amt:i._out,rank:0,days:-i._days,color:'var(--red)',reason:Math.abs(i._days)+' days past maturity'});});
-  col.upcoming.forEach(i=>{seen.add(i._pid+'|'+i.id);items.push({inv:i,amt:i._out,rank:1,days:i._days,color:'var(--gold)',reason:i._days===0?'Matures today':'Matures in '+i._days+' day'+(i._days!==1?'s':'')});});
-  invs.forEach(i=>{
-    if(seen.has(i._pid+'|'+i.id)||effectiveStatus(i._pid,i)!=='Active')return;
-    const start=new Date(i.date);if(start>now)return;
-    const last=lastReceiptDate(i._pid,i)||start;
-    const days=Math.floor((now-last)/86400000);
-    if(days<QUIET_DAYS)return;
-    items.push({inv:i,amt:outstandingFor(i._pid,i),rank:2,days,color:'var(--orange)',reason:(lastReceiptDate(i._pid,i)?'No payment for ':'Nothing received in ')+days+' days'});
-  });
+  col.overdue.forEach(i=>{const atMat=scheduleType(i)==='maturity';items.push({inv:i,amt:i._out,amtLabel:'late',rank:0,days:-i._days,color:'var(--red)',reason:Math.abs(i._days)+' days '+(atMat?'past maturity':'late')});});
+  col.upcoming.forEach(i=>{const atMat=scheduleType(i)==='maturity';const what=atMat?'Matures':'Payment due';items.push({inv:i,amt:i._out,amtLabel:'due',rank:1,days:i._days,color:'var(--gold)',reason:i._days===0?what+' today':what+' in '+i._days+' day'+(i._days!==1?'s':'')});});
   items.sort((a,b)=>a.rank-b.rank||(a.rank===1?a.days-b.days:b.days-a.days));
   return items;
 }
@@ -1273,7 +1423,7 @@ function dashActionsHTML(items,showPortfolio){
   return shown.map(it=>{const i=it.inv;return'<div class="dash-action" onclick="openDetail('+i.id+',\''+i._pid+'\')">'
     +'<div style="min-width:0;flex:1"><div style="color:var(--text);font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+escHTML(i.company)+'</div>'
     +'<div style="font-size:11px;margin-top:2px"><span style="color:'+it.color+';font-weight:600">'+it.reason+'</span>'+(showPortfolio?'<span style="color:var(--muted)"> · '+escHTML(i._pname)+'</span>':'')+'</div></div>'
-    +'<div style="text-align:right;flex-shrink:0;margin-left:8px"><div style="color:var(--gold-light);font-size:13px;font-weight:700">'+fmt(it.amt)+'</div><div style="color:var(--muted);font-size:10px">outstanding</div></div>'
+    +'<div style="text-align:right;flex-shrink:0;margin-left:8px"><div style="color:var(--gold-light);font-size:13px;font-weight:700">'+fmt(it.amt)+'</div><div style="color:var(--muted);font-size:10px">'+(it.amtLabel||'outstanding')+'</div></div>'
     +'<button class="dash-log-btn" onclick="event.stopPropagation();openAddPaymentForDeal('+i.id+',\''+i._pid+'\')">+ Log</button>'
     +'</div>';}).join('')
     +(items.length>LIMIT?'<button onclick="toggleCashFlowBucket(\'dash-actions\')" style="width:100%;background:transparent;border:none;border-top:1px solid var(--border);color:var(--gold);font-size:12px;font-weight:600;padding:10px 0;cursor:pointer">'+(open?'Show Less':'Show '+(items.length-LIMIT)+' More')+'</button>':'');
@@ -1291,41 +1441,44 @@ function dashboardHTML(){
   const now=new Date(),year=now.getFullYear();
   const pinfo=isAll?{name:'All Portfolios',color:'var(--blue)'}:pInfo(currentPortfolio);
   const active=invs.filter(i=>effectiveStatus(i._pid,i)==='Active');
-  const working=active.filter(i=>new Date(i.date)<=now);
+  const working=active;
+  const started=invs.filter(hasStarted);
+  const closedCount=invs.filter(i=>effectiveStatus(i._pid,i)==='Closed').length;
   const capitalNow=working.reduce((s,i)=>s+principalOutstanding(i._pid,i),0);
   const col=collectionsList(invs);
   const overdueAmt=col.overdue.reduce((s,i)=>s+i._out,0);
   const dueSoonAmt=col.upcoming.reduce((s,i)=>s+i._out,0);
   const ytd=pays.filter(p=>new Date(p.date).getFullYear()===year).reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0);
-  const lifetime=invs.reduce((s,i)=>s+Number(i.deployed),0);
+  const lifetime=started.reduce((s,i)=>s+newMoney(i._pid,i),0);
   const activeDeployed=active.reduce((s,i)=>s+Number(i.deployed),0);
   const avgRate=activeDeployed?active.reduce((s,i)=>s+Number(i.roi)*Number(i.deployed),0)/activeDeployed:0;
   const expProfitActive=active.reduce((s,i)=>s+expectedProfit(i),0);
   const actions=dashActionItems(invs);
   const pss=['No Payment','Partial Payment','Full Payment'].map(label=>{
-    const g=invs.filter(i=>paymentStatus(i._pid,i)===label);
+    const g=started.filter(i=>paymentStatus(i._pid,i)===label);
     return{label,count:g.length,out:g.reduce((s,i)=>s+outstandingFor(i._pid,i),0)};
   });
   const psColor={'No Payment':'#484F58','Partial Payment':'#58A6FF','Full Payment':'#3FB950'};
-  const total=Math.max(1,invs.length);
+  const total=Math.max(1,started.length);
   const recent=[...pays].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,5);
-  const upcomingStarts=invs.filter(i=>new Date(i.date)>now).length;
+  const upcomingStarts=invs.filter(isNotStarted).length;
+  const rollSugg=rolloverSuggestions().filter(x=>isAll||x.pid===currentPortfolio);
 
   const kpis='<div class="kpi-row">'
     +kpiTile('Capital working now',fmt(capitalNow),working.length+' active deal'+(working.length!==1?'s':''),'var(--gold-light)')
-    +kpiTile('Due in 30 days',fmt(dueSoonAmt),col.upcoming.length+' deal'+(col.upcoming.length!==1?'s':'')+' maturing','var(--text)')
-    +kpiTile('Overdue',fmt(overdueAmt),col.overdue.length?col.overdue.length+' deal'+(col.overdue.length!==1?'s':'')+' past maturity':'Nothing past maturity',overdueAmt>0?'var(--red)':'var(--green)',overdueAmt>0?'danger':'')
+    +kpiTile('Due in 30 days',fmt(dueSoonAmt),col.upcoming.length+' deal'+(col.upcoming.length!==1?'s':'')+' with a payment due','var(--text)')
+    +kpiTile('Overdue',fmt(overdueAmt),col.overdue.length?col.overdue.length+' deal'+(col.overdue.length!==1?'s':'')+' with a late payment':'Nothing late',overdueAmt>0?'var(--red)':'var(--green)',overdueAmt>0?'danger':'')
     +kpiTile('Received in '+year,fmt(ytd),'principal + profit','var(--green)')
     +'</div>';
   const stats='<div class="card dash-stats">'
     +'<div><div class="dash-stat-l">Avg annual rate</div><div class="dash-stat-v" style="color:var(--gold)">'+avgRate.toFixed(1)+'% <span style="font-size:11px;color:var(--muted);font-weight:600">p.a.</span></div></div>'
     +'<div><div class="dash-stat-l">Expected profit (active)</div><div class="dash-stat-v" style="color:var(--green)">'+fmt(expProfitActive)+'</div></div>'
-    +'<div><div class="dash-stat-l">Deployed, all time</div><div class="dash-stat-v">'+fmt(lifetime)+'</div></div>'
-    +'<div><div class="dash-stat-l">Deals</div><div class="dash-stat-v">'+active.length+' active · '+(invs.length-active.length)+' closed</div></div>'
+    +'<div><div class="dash-stat-l">New money deployed, all time</div><div class="dash-stat-v">'+fmt(lifetime)+'</div></div>'
+    +'<div><div class="dash-stat-l">Deals</div><div class="dash-stat-v">'+active.length+' active · '+closedCount+' closed'+(upcomingStarts?' · '+upcomingStarts+' not started':'')+'</div></div>'
     +'</div>';
   const actionsCard='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><div class="chart-title" style="margin:0">Action needed</div><span style="color:var(--muted);font-size:11px">'+actions.length+' deal'+(actions.length!==1?'s':'')+'</span></div>'+dashActionsHTML(actions,isAll)+'</div>';
-  const flowCard='<div class="chart-wrap"><div class="chart-title">Cash in — received (6 months) and maturing (next 6)</div><canvas id="dash-flow" height="170"></canvas>'
-    +'<div style="display:flex;gap:14px;margin-top:8px;font-size:11px;color:var(--muted)"><span><span class="dash-dot" style="background:#58A6FF"></span>Received</span><span><span class="dash-dot" style="background:#C9A84C"></span>Outstanding by maturity month</span></div></div>';
+  const flowCard='<div class="chart-wrap"><div class="chart-title">Cash in — received (6 months) and due (next 6)</div><canvas id="dash-flow" height="170"></canvas>'
+    +'<div style="display:flex;gap:14px;margin-top:8px;font-size:11px;color:var(--muted)"><span><span class="dash-dot" style="background:#58A6FF"></span>Received</span><span><span class="dash-dot" style="background:#C9A84C"></span>Still owed, by due month</span></div></div>';
   const statusCard='<div class="card"><div class="chart-title">Payment status</div>'
     +'<div style="display:flex;height:10px;border-radius:5px;overflow:hidden;margin-bottom:10px;background:var(--border)">'+pss.map(p=>'<div style="width:'+(p.count/total*100)+'%;background:'+psColor[p.label]+'"></div>').join('')+'</div>'
     +pss.map(p=>'<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid var(--border);cursor:pointer" onclick="setPayFilter(\''+p.label+'\');setTab(\'payments\')">'
@@ -1333,7 +1486,7 @@ function dashboardHTML(){
       +'<div style="color:var(--muted);font-size:11px">Outstanding <span style="color:var(--text);font-weight:600">'+fmt(p.out)+'</span></div></div>').join('')
     +'</div>';
   const byPortfolio=isAll?'<div class="card"><div class="chart-title">By portfolio</div>'+ports.map(p=>{
-      const pi=invs.filter(i=>i._pid===p.id),pa=pi.filter(i=>effectiveStatus(i._pid,i)==='Active'&&new Date(i.date)<=now);
+      const pi=invs.filter(i=>i._pid===p.id),pa=pi.filter(i=>effectiveStatus(i._pid,i)==='Active');
       const cap=pa.reduce((s,i)=>s+principalOutstanding(i._pid,i),0);
       return'<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0 8px 10px;border-top:1px solid var(--border);border-left:3px solid '+p.color+';cursor:pointer" onclick="switchPortfolio(\''+p.id+'\')">'
         +'<div><div style="color:'+p.color+';font-size:13px;font-weight:700">'+escHTML(p.name)+'</div><div style="color:var(--muted);font-size:11px">'+pi.length+' deals · '+pa.length+' working</div></div>'
@@ -1345,7 +1498,9 @@ function dashboardHTML(){
       +'<div style="text-align:right">'+(Number(p.principal||0)!==0?'<div style="color:var(--blue);font-size:13px;font-weight:700">P: '+fmt(p.principal)+'</div>':'')+(Number(p.profit||0)>0?'<div style="color:var(--green);font-size:13px;font-weight:700">R: '+fmt(p.profit)+'</div>':'')+'</div></div>').join(''))
     +'</div>';
   return'<div class="page-header"><div class="page-eyebrow" style="color:'+pinfo.color+'">'+escHTML(pinfo.name)+'</div><div class="page-title">Salim Al-Aufi</div><div class="page-sub">'+now.toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+(upcomingStarts?' · '+upcomingStarts+' deal'+(upcomingStarts!==1?'s':'')+' starting later':'')+'</div></div>'
-    +banner+kpis
+    +banner
+    +(rollSugg.length?'<div class="card" style="display:flex;align-items:center;gap:10px;border-color:var(--gold)"><div style="flex:1;color:var(--text);font-size:13px">'+rollSugg.length+' deal'+(rollSugg.length!==1?'s look':' looks')+' like a rollover of an earlier deal. Linking stops the rolled money counting as new money.</div><button class="dash-log-btn" onclick="openRolloverSuggestions()">Review</button></div>':'')
+    +kpis
     +'<div class="dash-grid"><div class="dash-col">'+actionsCard+recentCard+'</div><div class="dash-col">'+flowCard+statusCard+byPortfolio+stats+'</div></div>';
 }
 function initDashboardCharts(){
@@ -1360,24 +1515,25 @@ function initDashboardCharts(){
   const thisKey=monthKey(now);
   invs.forEach(i=>{
     if(effectiveStatus(i._pid,i)!=='Active')return;
-    const out=outstandingFor(i._pid,i),mat=maturityDate(i);
-    if(out<=0.01||!mat)return;
-    const k=mat<new Date(now.getFullYear(),now.getMonth(),1)?thisKey:monthKey(mat); // overdue rolls into this month
-    due[k]=(due[k]||0)+out;
+    scheduleStatus(i._pid,i).forEach(r=>{
+      if(r.unpaid<=0)return;
+      const k=r.date<new Date(now.getFullYear(),now.getMonth(),1)?thisKey:monthKey(r.date); // late rolls into this month
+      due[k]=(due[k]||0)+r.unpaid;
+    });
   });
   const keys=months.map(monthKey);
   Chart.defaults.color='rgba(255,255,255,0.7)';
   Chart.defaults.font={family:'Inter',size:11};
   dashChartInstances.flow=new Chart(c,{type:'bar',data:{labels:months.map(m=>m.toLocaleDateString('en-GB',{month:'short',year:'2-digit'})),datasets:[
     {label:'Received',data:keys.map(k=>k<=thisKey?+(rec[k]||0).toFixed(2):0),backgroundColor:'#58A6FFAA',borderRadius:4,borderSkipped:false,stack:'s'},
-    {label:'Maturing',data:keys.map(k=>k>=thisKey?+(due[k]||0).toFixed(2):0),backgroundColor:'#C9A84C88',borderRadius:4,borderSkipped:false,stack:'s'}]},
+    {label:'Due',data:keys.map(k=>k>=thisKey?+(due[k]||0).toFixed(2):0),backgroundColor:'#C9A84C88',borderRadius:4,borderSkipped:false,stack:'s'}]},
     options:{responsive:true,plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>' '+ctx.dataset.label+': OMR '+Number(ctx.raw).toLocaleString()}}},
       scales:{x:{stacked:true,grid:{color:gc},ticks:{font:{size:9}}},y:{stacked:true,grid:{color:gc},ticks:{callback:v=>Number(v)>=1000?(Number(v)/1000)+'k':v}}}}});
 }
 
 // INVESTMENTS
 function investmentsHTML(){
-  const statusFilters=['Active','Closed'];
+  const statusFilters=['Active','Not started','Closed'];
   const sourceFilters=['Cash','Loan','OD Facility'];
   const allInv=activeInvestments();
   let filtered=allInv.filter(i=>{
@@ -1425,14 +1581,14 @@ function investmentsHTML(){
       ${sortHead('Company','company_asc')}${currentPortfolio==='all'?'<th>Portfolio</th>':''}${sortHead('Deployed','deployed_desc','deployed_asc','num')}${sortHead('Rate','roi_desc',null,'num')}<th class="num">Term</th>${sortHead('Matures','maturity_asc',null,'num')}<th class="num">Received</th><th class="num">Status</th></tr></thead><tbody>
       ${filtered.map(inv=>{const st=effectiveStatus(inv._pid,inv),mat=maturityDate(inv),od=isOverdue(inv,inv._pid);
         const rec=invPaymentsFor(inv._pid,inv.id).reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0);
-        const stTxt=st==='Closed'?'Closed':od?'Overdue':paymentStatus(inv._pid,inv)==='No Payment'?'Active':paymentStatus(inv._pid,inv)==='Full Payment'?'Paid':'Partial';
-        const stCol=st==='Closed'?'var(--dim)':od?'var(--red)':stTxt==='Partial'?'var(--blue)':'var(--green)';
+        const stTxt=st==='Closed'?'Closed':st==='Not started'?'Not started':od?'Overdue':paymentStatus(inv._pid,inv)==='No Payment'?'Active':paymentStatus(inv._pid,inv)==='Full Payment'?'Paid':'Partial';
+        const stCol=st==='Closed'||st==='Not started'?'var(--dim)':od?'var(--red)':stTxt==='Partial'?'var(--blue)':'var(--green)';
         return`<tr class="${isSel(inv)?'sel':''}" onclick="openDetail(${inv.id},'${inv._pid}')">
           <td><div style="font-weight:600;color:var(--text)">${escHTML(inv.company)}</div>${inv.invCode?'<div style="color:var(--muted);font-size:11px">'+escHTML(inv.invCode)+'</div>':''}</td>
           ${currentPortfolio==='all'?'<td style="color:'+inv._pcolor+';font-weight:600">'+escHTML(inv._pname)+'</td>':''}
           <td class="num" style="color:var(--gold-light);font-weight:700">${fmt(inv.deployed)}</td>
           <td class="num">${inv.roi}%</td><td class="num">${fmtDuration(inv.duration)}</td>
-          <td class="num" style="color:${od?'var(--red)':'var(--muted)'}">${mat?fmtMonthYear(mat):'—'}</td>
+          <td class="num" style="color:${od?'var(--red)':'var(--muted)'}">${mat?fmtDate(mat):'—'}</td>
           <td class="num" style="color:var(--green)">${fmt(rec)}</td>
           <td class="num" style="color:${stCol};font-weight:600">${stTxt}</td></tr>`;}).join('')}
       </tbody></table>`;
@@ -1452,7 +1608,7 @@ function investmentsHTML(){
     <div style="display:flex;justify-content:space-between">
       <div><div style="color:var(--muted);font-size:11px">Exp. Profit</div><div style="color:var(--green);font-size:13px;font-weight:600">${fmt(expectedProfit(inv))}</div>${actProf>0?'<div style="color:var(--blue);font-size:10px;margin-top:1px">Act: '+fmt(actProf)+'</div>':''}${isOd?'<div style="color:var(--muted);font-size:10px;margin-top:1px">Net: '+fmt(netProfit(inv))+'</div>':''}</div>
       <div style="text-align:center"><div style="color:var(--muted);font-size:11px">Rate</div><div style="color:var(--gold);font-size:13px;font-weight:600">${inv.roi}% p.a.</div><div style="color:var(--muted);font-size:10px;margin-top:1px">${expectedRoi(inv).toFixed(1)}% over term</div>${isOd?'<div style="color:var(--muted);font-size:10px;margin-top:1px">Net: '+netRoi(inv).toFixed(1)+'%</div>':''}</div>
-      <div style="text-align:right"><div style="color:var(--muted);font-size:11px">Duration</div><div style="color:var(--text);font-size:13px;font-weight:600">${fmtDuration(inv.duration)}</div>${mat?'<div style="color:'+(overdue?'var(--red)':'var(--muted)')+';font-size:10px;margin-top:1px">'+(overdue?'Overdue since ':'Matures ')+fmtMonthYear(mat)+'</div>':''}</div>
+      <div style="text-align:right"><div style="color:var(--muted);font-size:11px">Duration</div><div style="color:var(--text);font-size:13px;font-weight:600">${fmtDuration(inv.duration)}</div>${mat?'<div style="color:'+(overdue?'var(--red)':'var(--muted)')+';font-size:10px;margin-top:1px">'+(overdue?'Payment late · matures ':'Matures ')+fmtDate(mat)+'</div>':''}</div>
     </div>
   </div>`;}).join('')}
   <div style="height:10px"></div>`;
@@ -1467,13 +1623,16 @@ function detailHTML(){
   const pays=invPaymentsFor(pid,inv.id).sort((a,b)=>new Date(b.date)-new Date(a.date));
   const totalPaid=pays.reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0),out=outstandingFor(pid,inv),pinfo=pInfo(pid);
   const mat=maturityDate(inv),overdue=isOverdue(inv,pid),pending=profitPending(pid,inv),isOd=hasNetAdjustment(inv),cType=commissionType(inv),commAmt=commissionAmount(inv);
+  const split=outstandingSplit(pid,inv),od=overdueInfo(pid,inv),nx=nextDueInfo(pid,inv),cod=collectedOfDue(pid,inv),started=hasStarted(inv);
+  const rParent=rolloverParent(pid,inv),rChild=rolloverChild(pid,inv);
   const metrics=[];
   if(cType==='pct_invested')metrics.push({label:'Capital Committed (Gross)',val:fmt(inv.grossCapital||inv.deployed),color:'var(--gold-light)'});
   metrics.push({label:cType==='pct_invested'?'Capital Deployed (Net)':'Capital Deployed',val:fmt(inv.deployed),color:'var(--gold-light)'});
   metrics.push(
     {label:'Duration',val:fmtDuration(inv.duration),color:'var(--text)'},
     {label:'Start Date',val:fmtDate(inv.date),color:'var(--text)'},
-    {label:'Maturity Date',val:mat?fmtMonthYear(mat)+(overdue?' (overdue)':''):'—',color:overdue?'var(--red)':'var(--text)'},
+    {label:'Maturity Date',val:mat?fmtDate(mat):'—',color:'var(--text)'},
+    {label:'Repayment Schedule',val:SCHEDULES[scheduleType(inv)],color:'var(--text)'},
     {label:'Annual Rate',val:`${inv.roi}% p.a.`,color:'var(--gold)'},
     {label:'Return over Full Term',val:`${expectedRoi(inv).toFixed(1)}%`,color:'var(--purple)'},
     {label:'Expected Profit',val:fmt(expectedProfit(inv)),color:'var(--green)'},
@@ -1485,8 +1644,17 @@ function detailHTML(){
     metrics.push({label:'Net Profit',val:fmt(netProfit(inv)),color:'var(--green)'});
     metrics.push({label:'Net ROI',val:`${netRoi(inv).toFixed(1)}%`,color:'var(--purple)'});
   }
-  metrics.push({label:'Outstanding vs Expected Return',val:fmt(out),color:'var(--blue)'});
+  if(rParent)metrics.push({label:'Rolls over from',val:escHTML(rParent.company)+' ('+fmt(rollableAmount(pid,rParent))+' rolled in)',color:'var(--text)'});
+  if(rChild)metrics.push({label:'Rolls over into',val:escHTML(rChild.company)+' on '+fmtDate(rChild.date),color:'var(--text)'});
+  metrics.push({label:'Outstanding (principal + all profit)',val:fmt(out),color:'var(--blue)'});
+  metrics.push({label:'· Principal outstanding',val:fmt(split.principal),color:'var(--text)'});
+  metrics.push({label:'· Profit earned, not yet received',val:fmt(split.earnedUnpaid),color:'var(--text)'});
+  metrics.push({label:'· Profit still to come',val:fmt(split.toCome),color:'var(--text)'});
   metrics.push({label:'Total Received',val:fmt(totalPaid),color:'var(--text)'});
+  if(started)metrics.push({label:'Due by today',val:fmt(dueBy(inv)),color:'var(--text)'});
+  if(started)metrics.push({label:'Collected of due',val:cod==null?'Nothing due yet':cod.toFixed(0)+'%',color:cod==null?'var(--muted)':ragColor(cod)});
+  if(od)metrics.push({label:'Late',val:fmt(od.amount)+' · '+od.days+' day'+(od.days!==1?'s':'')+' (since '+fmtDate(od.since)+')',color:'var(--red)'});
+  if(nx)metrics.push({label:'Next payment',val:fmt(nx.amount)+' on '+fmtDate(nx.date),color:'var(--gold)'});
   metrics.push({label:'Commission',val:commAmt>0?fmt(commAmt)+' ('+commissionLabel(inv)+')':'None',color:commAmt>0?'var(--orange)':'var(--dim)'});
   return`<button class="back-btn" onclick="goBack()">← Back to Deals</button>
   <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
@@ -1503,11 +1671,28 @@ function detailHTML(){
   <div class="card-hero" style="margin-top:14px;border-color:${pinfo.color}33">
     ${metrics.map((m,i)=>`<div style="display:flex;justify-content:space-between;padding:10px 0;${i<metrics.length-1?'border-bottom:1px solid var(--border)':''}"><span style="color:var(--muted);font-size:13px">${m.label}</span><span style="color:${m.color};font-size:14px;font-weight:700">${m.val}</span></div>`).join('')}
   </div>
+  ${scheduleTableHTML(pid,inv)}
   <div class="section-label" style="margin-top:16px">Payment History (${pays.length})</div>
   ${renderPaymentTable(pays,pid)}
   <button class="btn btn-ghost" style="margin-top:16px" onclick="openAddPaymentForDeal(${inv.id},'${pid}')">+ Log Payment</button>
   <button class="btn btn-danger" onclick="confirmDeleteInvestment(${inv.id},'${pid}')">Delete Deal</button>
   <div style="height:10px"></div>`;
+}
+
+// Repayment schedule for a deal: each due date, amount and whether it's paid, late or upcoming.
+function scheduleTableHTML(pid,inv){
+  const rows=scheduleStatus(pid,inv);
+  if(!rows.length)return'';
+  const col={Paid:'var(--green)',Late:'var(--red)',Upcoming:'var(--muted)'};
+  const shown=rows.length>24?rows.slice(0,24):rows;
+  return'<div class="section-label" style="margin-top:16px">Repayment Schedule ('+rows.length+')</div>'
+    +'<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px"><tr style="color:var(--muted);border-bottom:1px solid var(--border)">'
+    +'<th style="text-align:left;padding:6px 4px;font-weight:600">Due</th><th style="text-align:right;padding:6px 4px;font-weight:600">Amount</th><th style="text-align:right;padding:6px 4px;font-weight:600">Still owed</th><th style="text-align:right;padding:6px 4px;font-weight:600">State</th></tr>'
+    +shown.map(r=>'<tr style="border-top:1px solid var(--border)"><td style="padding:7px 4px;color:var(--text)">'+fmtDate(r.date)+'</td>'
+      +'<td style="text-align:right;padding:7px 4px;color:var(--text)">'+fmt(r.amount)+'</td>'
+      +'<td style="text-align:right;padding:7px 4px;color:var(--text)">'+(r.unpaid>0?fmt(r.unpaid):'-')+'</td>'
+      +'<td style="text-align:right;padding:7px 4px;color:'+col[r.state]+';font-weight:600">'+r.state+'</td></tr>').join('')
+    +'</table>'+(rows.length>24?'<div style="color:var(--muted);font-size:11px">First 24 of '+rows.length+' payments shown</div>':'');
 }
 
 // PAYMENTS
@@ -1540,7 +1725,7 @@ function paymentsHTML(){
 
 // REPORTS
 function getReportData(){
-  let invs=state.portfolios.flatMap(p=>pData(p.id).investments.map(i=>({...i,_pid:p.id,_pname:pInfo(p.id).name,_pcolor:pInfo(p.id).color})));
+  let invs=state.portfolios.flatMap(p=>pData(p.id).investments.map(i=>({...i,_pid:p.id,_pname:pInfo(p.id).name,_pcolor:pInfo(p.id).color}))).filter(hasStarted);
   if(rptFilters.portfolio!=='all') invs=invs.filter(i=>i._pid===rptFilters.portfolio);
   if(rptFilters.year!=='all') invs=invs.filter(i=>new Date(i.date).getFullYear()===parseInt(rptFilters.year));
   if(rptFilters.payStatus!=='all') invs=invs.filter(i=>paymentStatus(i._pid,i)===rptFilters.payStatus);
@@ -1565,7 +1750,9 @@ function reportsHTML(){
   const t=totalsFor(invs,allPays);
   const totalExp=invs.reduce((s,i)=>s+expectedProfit(i),0);
   const totalOut=invs.reduce((s,i)=>s+outstandingFor(i._pid,i),0);
-  return`<div class="page-header"><div class="page-eyebrow">Dynamic Reports</div><div class="page-title">Analysis</div><div class="page-sub">${invs.length} deal${invs.length!==1?'s':''} match filters</div></div>
+  const newDep=invs.reduce((s,i)=>s+newMoney(i._pid,i),0);
+  const notStartedN=state.portfolios.reduce((s,p)=>s+pData(p.id).investments.filter(isNotStarted).length,0);
+  return`<div class="page-header"><div class="page-eyebrow">Dynamic Reports</div><div class="page-title">Analysis</div><div class="page-sub">${invs.length} deal${invs.length!==1?'s':''} match filters${notStartedN?' · '+notStartedN+' not started yet, left out':''}</div></div>
   <div class="card" style="margin-bottom:12px">
     <div class="section-label" style="margin-bottom:8px">Filters</div>
     <div class="sel-row">
@@ -1582,7 +1769,7 @@ function reportsHTML(){
     </div>
   </div>
   <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">
-    <div class="stat-card"><div style="font-size:16px;font-weight:800;color:var(--gold-light)">${fmt(t.deployed)}</div><div style="font-size:11px;color:var(--muted);margin-top:2px">Deployed</div></div>
+    <div class="stat-card"><div style="font-size:16px;font-weight:800;color:var(--gold-light)">${fmt(newDep)}</div><div style="font-size:11px;color:var(--muted);margin-top:2px">New money deployed</div></div>
     <div class="stat-card"><div style="font-size:16px;font-weight:800;color:var(--green)">${fmt(totalExp)}</div><div style="font-size:11px;color:var(--muted);margin-top:2px">Exp. Profit</div></div>
     <div class="stat-card"><div style="font-size:16px;font-weight:800;color:var(--blue)">${fmt(totalOut)}</div><div style="font-size:11px;color:var(--muted);margin-top:2px">Outstanding</div></div>
   </div>
@@ -2190,10 +2377,28 @@ function readCommissionFields(enteredCapital){
   }
   return{deployed,grossCapital,commission,commissionType:type,commissionValue};
 }
+function scheduleFieldHTML(inv){
+  const cur=inv?scheduleType(inv):'maturity';
+  return'<div class="field"><label>Repayment Schedule</label><select id="m-schedule">'+Object.keys(SCHEDULES).map(k=>'<option value="'+k+'" '+(k===cur?'selected':'')+'>'+SCHEDULES[k]+'</option>').join('')+'</select></div>';
+}
+function rolloverOptionsHTML(pid,inv){
+  const cur=inv&&inv.rolloverOf!=null&&inv.rolloverOf!==''?Number(inv.rolloverOf):null;
+  const opts=pData(pid).investments.filter(x=>!inv||x.id!==inv.id).map(x=>{
+    const taken=rolloverChild(pid,x);
+    if(taken&&(!inv||taken.id!==inv.id))return'';
+    return'<option value="'+x.id+'" '+(x.id===cur?'selected':'')+'>'+escHTML(x.company)+' · '+fmtDate(x.date)+'</option>';
+  }).join('');
+  return'<option value="">None (new money)</option>'+opts;
+}
+function rolloverFieldHTML(pid,inv){
+  return'<div class="field"><label>Rolls over from</label><select id="m-rollover">'+rolloverOptionsHTML(pid,inv)+'</select></div>';
+}
+function refreshRolloverOptions(){const s=document.getElementById('m-rollover'),p=document.getElementById('m-pid');if(s&&p)s.innerHTML=rolloverOptionsHTML(p.value,null);}
+function readRolloverField(){const v=(document.getElementById('m-rollover')||{}).value;return v?Number(v):null;}
 function openAddInvestment(){
   const tp=currentPortfolio==='all'?state.portfolios[0].id:currentPortfolio;
   showModal(`<div class="modal-handle"></div><div class="modal-title">New Investment</div>
-  <div class="field"><label>Portfolio</label><select id="m-pid" onchange="updateConcentrationPreview()">${state.portfolios.map(p=>`<option value="${p.id}" ${p.id===tp?'selected':''}>${p.name}</option>`).join('')}</select></div>
+  <div class="field"><label>Portfolio</label><select id="m-pid" onchange="updateConcentrationPreview();refreshRolloverOptions()">${state.portfolios.map(p=>`<option value="${p.id}" ${p.id===tp?'selected':''}>${p.name}</option>`).join('')}</select></div>
   <div class="field"><label>Company</label><input id="m-company" type="text" placeholder="e.g. Al Batinah Trading" oninput="updateConcentrationPreview()"></div>
   <div class="field"><label id="m-deployed-label">Capital (OMR)</label><input id="m-deployed" type="number" placeholder="e.g. 50000" inputmode="decimal" oninput="updateConcentrationPreview()"></div>
   <div id="conc-preview"></div>
@@ -2202,6 +2407,8 @@ function openAddInvestment(){
   <div class="field"><label>Fund Source</label><select id="m-source"><option>Cash</option><option>Loan</option><option>OD Facility</option></select></div>
   <div class="field"><label>Start Date</label><input id="m-date" type="date" value="${new Date().toISOString().split('T')[0]}"></div>
   <div class="field"><label>Status</label><select id="m-status"><option>Active</option><option>Closed</option></select></div>
+  ${scheduleFieldHTML()}
+  ${rolloverFieldHTML(tp)}
   ${commissionFieldsHTML()}
   <div class="field"><label>Notes</label><input id="m-notes" type="text" placeholder="Optional"></div>
   <button class="btn btn-gold" onclick="saveInvestment()">Add Investment</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>`);
@@ -2218,6 +2425,8 @@ function openEditInvestment(id,pid){
   <div class="field"><label>Fund Source</label><select id="m-source"><option ${inv.fundSource==='Cash'?'selected':''}>Cash</option><option ${inv.fundSource==='Loan'?'selected':''}>Loan</option><option ${inv.fundSource==='OD Facility'?'selected':''}>OD Facility</option></select></div>
   <div class="field"><label>Start Date</label><input id="m-date" type="date" value="${inv.date}"></div>
   <div class="field"><label>Status</label><select id="m-status"><option ${inv.status==='Active'?'selected':''}>Active</option><option ${inv.status==='Closed'?'selected':''}>Closed</option></select></div>
+  ${scheduleFieldHTML(inv)}
+  ${rolloverFieldHTML(pid,inv)}
   ${commissionFieldsHTML(inv)}
   <div class="field"><label>Notes</label><input id="m-notes" type="text" value="${inv.notes||''}"></div>
   <input type="hidden" id="m-pid" value="${pid}">
@@ -2291,7 +2500,7 @@ function saveInvestment(){
   if(!company||isNaN(enteredCapital)||isNaN(roi)){showToast('Please fill all required fields',true);return;}
   const cf=readCommissionFields(enteredCapital);
   const pd=pData(pid);
-  pd.investments.push({id:pd.nextInvId++,company,deployed:cf.deployed,roi,duration:parseInt(document.getElementById('m-duration').value)||0,fundSource:document.getElementById('m-source').value,date:document.getElementById('m-date').value,status:document.getElementById('m-status').value,notes:document.getElementById('m-notes').value.trim(),commission:cf.commission,commissionType:cf.commissionType,commissionValue:cf.commissionValue,grossCapital:cf.grossCapital});
+  pd.investments.push({id:pd.nextInvId++,company,deployed:cf.deployed,roi,duration:parseInt(document.getElementById('m-duration').value)||0,fundSource:document.getElementById('m-source').value,date:document.getElementById('m-date').value,status:document.getElementById('m-status').value,notes:document.getElementById('m-notes').value.trim(),commission:cf.commission,commissionType:cf.commissionType,commissionValue:cf.commissionValue,grossCapital:cf.grossCapital,schedule:document.getElementById('m-schedule').value,rolloverOf:readRolloverField()});
   saveState();closeModal();render();showToast('Investment added ✓');
 }
 function saveEditInvestment(id){
@@ -2311,6 +2520,8 @@ function saveEditInvestment(id){
   inv.commission=cf.commission;
   inv.commissionType=cf.commissionType;
   inv.commissionValue=cf.commissionValue;
+  inv.schedule=document.getElementById('m-schedule').value;
+  inv.rolloverOf=readRolloverField();
   pData(pid).payments.filter(p=>p.investmentId===id).forEach(p=>p.company=inv.company);
   saveState();closeModal();render();showToast('Changes saved ✓');
 }
@@ -2372,7 +2583,8 @@ function exportMaturityReminders(){
   const events=[];
   state.portfolios.forEach(p=>{
     pData(p.id).investments.forEach(inv=>{
-      if(effectiveStatus(p.id,inv)!=='Active')return;
+      const st=effectiveStatus(p.id,inv);
+      if(st!=='Active'&&st!=='Not started')return;
       const mat=maturityDate(inv);
       if(!mat)return;
       const out=outstandingFor(p.id,inv);
@@ -2532,11 +2744,14 @@ function getAllPayments(){
 }
 // Scoped to whatever the Analytics tab is currently showing (All Portfolios vs one portfolio).
 // Shared by analyticsHTML() and by targeted partial refreshes (toggles) so they never drift apart.
-function analyticsScopedInv(){
+// Deals that haven't started are left out of Analytics (Fix 1); analyticsNotStarted() counts them.
+function analyticsAllScopedInv(){
   return currentPortfolio==='all'
     ?getAllInvestments()
     :pData(currentPortfolio).investments.map(i=>({...i,_pid:currentPortfolio,_pname:pInfo(currentPortfolio).name,_pcolor:pInfo(currentPortfolio).color}));
 }
+function analyticsScopedInv(){return analyticsAllScopedInv().filter(hasStarted);}
+function analyticsNotStarted(){return analyticsAllScopedInv().filter(isNotStarted);}
 function analyticsScopedPay(){
   return currentPortfolio==='all'
     ?getAllPayments()
@@ -2549,14 +2764,11 @@ function maturityDate(inv){
   return d;
 }
 function isOverdue(inv,pid){
-  pid=pid||inv._pid;
-  const m=maturityDate(inv);
-  return m&&m<new Date()&&principalOutstanding(pid,inv)>0&&effectiveStatus(pid,inv)==='Active';
+  return!!overdueInfo(pid||inv._pid,inv);
 }
+// Collected % of what was due by today; null when nothing is due yet
 function collectionRate(inv){
-  const expected=Number(inv.deployed)+expectedProfit(inv);
-  const received=invPaymentsFor(inv._pid,inv.id).reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0);
-  return expected>0?Math.min(100,(received/expected)*100):0;
+  return collectedOfDue(inv._pid,inv);
 }
 function ragColor(pct){
   if(pct>=75) return 'var(--green)';
@@ -2575,24 +2787,30 @@ function analyticsHTML(){
   const ports=isAll?state.portfolios:state.portfolios.filter(p=>p.id===currentPortfolio);
   const allInv=analyticsScopedInv();
   const allPay=analyticsScopedPay();
-  const totalDeployed=allInv.reduce((s,i)=>s+Number(i.deployed),0);
+  // New money only: a linked rollover counts just what it adds on top of the money rolled in (Fix 2)
+  const totalDeployed=allInv.reduce((s,i)=>s+newMoney(i._pid,i),0);
+  const grossDeployed=allInv.reduce((s,i)=>s+Number(i.deployed),0);
   const totalExpProfit=allInv.reduce((s,i)=>s+expectedProfit(i),0);
   const totalExpReturn=totalDeployed+totalExpProfit;
   const totalReceived=allPay.reduce((s,p)=>s+Number(p.principal||0)+Number(p.profit||0),0);
   const totalOutstanding=allInv.reduce((s,i)=>s+outstandingFor(i._pid,i),0);
-  const weightedRoi=allInv.length?allInv.reduce((s,i)=>s+Number(i.roi)*Number(i.deployed),0)/totalDeployed:0;
-  const collRate=totalExpReturn>0?(totalReceived/totalExpReturn*100):0;
+  const weightedRoi=grossDeployed?allInv.reduce((s,i)=>s+Number(i.roi)*Number(i.deployed),0)/grossDeployed:0;
+  // Collected of due (Fix 4): what came in, against what was due by today, deal by deal
+  const dueToday=allInv.reduce((s,i)=>s+dueBy(i),0);
+  const collectedDue=allInv.reduce((s,i)=>s+Math.min(receivedFor(i._pid,i),dueBy(i)),0);
+  const collRate=dueToday>0?(collectedDue/dueToday*100):100;
+  const notStarted=analyticsNotStarted();
   const activeCount=allInv.filter(i=>effectiveStatus(i._pid,i)==='Active').length;
   const overdueList=allInv.filter(i=>isOverdue(i));
 
   // Scorecard
   const scorecard='<div class="kpi-row" style="gap:8px;margin-bottom:14px">'
-    +kpiCard('Total Deployed',fmt(totalDeployed),'var(--gold-light)')
+    +kpiCard('New Money Deployed',fmt(totalDeployed),'var(--gold-light)')
     +kpiCard('Expected Return',fmt(totalExpReturn),'var(--purple)')
     +kpiCard('Total Received',fmt(totalReceived),'var(--green)')
     +kpiCard('Outstanding',fmt(totalOutstanding),'var(--blue)')
     +kpiCard('Weighted Avg ROI',weightedRoi.toFixed(1)+'%','var(--gold)')
-    +kpiCard('Collection Rate',collRate.toFixed(1)+'%',ragColor(collRate))
+    +kpiCard('Collected of Due',collRate.toFixed(1)+'%',ragColor(collRate))
     +kpiCard('Active Deals',activeCount+' / '+allInv.length,'var(--text)')
     +kpiCard('Overdue Deals',overdueList.length.toString(),overdueList.length>0?'var(--red)':'var(--green)')
     +'</div>';
@@ -2604,14 +2822,16 @@ function analyticsHTML(){
     +'<th style="text-align:right;padding:6px 4px">Deployed</th>'
     +'<th style="text-align:right;padding:6px 4px">Exp.Profit</th>'
     +'<th style="text-align:right;padding:6px 4px">Received</th>'
-    +'<th style="text-align:right;padding:6px 4px">Collected%</th>'
+    +'<th style="text-align:right;padding:6px 4px">Collected of due</th>'
     +'</tr>'
     +ports.map(p=>{
       const pd=pData(p.id);
-      const dep=pd.investments.reduce((s,i)=>s+Number(i.deployed),0);
-      const exp=pd.investments.reduce((s,i)=>s+expectedProfit(i),0);
+      const invs=pd.investments.filter(hasStarted);
+      const dep=invs.reduce((s,i)=>s+newMoney(p.id,i),0);
+      const exp=invs.reduce((s,i)=>s+expectedProfit(i),0);
       const rec=pd.payments.reduce((s,pay)=>s+Number(pay.principal||0)+Number(pay.profit||0),0);
-      const rate=(dep+exp)>0?(rec/(dep+exp)*100):0;
+      const due=invs.reduce((s,i)=>s+dueBy(i),0);
+      const rate=due>0?invs.reduce((s,i)=>s+Math.min(receivedFor(p.id,i),dueBy(i)),0)/due*100:100;
       return '<tr style="border-bottom:1px solid var(--border)">'
         +'<td style="padding:8px 4px"><span style="color:'+p.color+';font-weight:700">'+p.name+'</span></td>'
         +'<td style="text-align:right;padding:8px 4px;color:var(--gold-light)">'+fmt(dep)+'</td>'
@@ -2623,13 +2843,14 @@ function analyticsHTML(){
     +'</table></div>';
 
   // Deal performance table
-  const sortedDeals=[...allInv].sort((a,b)=>collectionRate(a)-collectionRate(b));
+  const crSort=i=>{const c=collectionRate(i);return c==null?101:c;};
+  const sortedDeals=[...allInv].sort((a,b)=>crSort(a)-crSort(b));
   const dealTable='<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px">'
     +'<tr style="color:var(--muted);border-bottom:1px solid var(--border)">'
     +'<th style="text-align:left;padding:6px 4px">Deal</th>'
     +'<th style="text-align:right;padding:6px 4px">ROI%</th>'
     +'<th style="text-align:right;padding:6px 4px">Deployed</th>'
-    +'<th style="text-align:right;padding:6px 4px">Collected</th>'
+    +'<th style="text-align:right;padding:6px 4px">Collected of due</th>'
     +'<th style="text-align:right;padding:6px 4px">Status</th>'
     +'</tr>'
     +sortedDeals.map(inv=>{
@@ -2641,9 +2862,10 @@ function analyticsHTML(){
         +'<td style="text-align:right;padding:7px 4px;color:var(--gold)">'+Number(inv.roi).toFixed(1)+'%</td>'
         +'<td style="text-align:right;padding:7px 4px;color:var(--text)">'+fmt(inv.deployed)+'</td>'
         +'<td style="text-align:right;padding:7px 4px">'
-        +'<div style="color:'+ragColor(cr)+';font-weight:700">'+cr.toFixed(0)+'%</div>'
+        +(cr==null?'<div style="color:var(--muted)">Not due yet</div>':
+        '<div style="color:'+ragColor(cr)+';font-weight:700">'+cr.toFixed(0)+'%</div>'
         +'<div style="background:var(--border);border-radius:3px;height:3px;margin-top:3px;overflow:hidden">'
-        +'<div style="background:'+ragColor(cr)+';width:'+cr.toFixed(0)+'%;height:100%"></div></div></td>'
+        +'<div style="background:'+ragColor(cr)+';width:'+cr.toFixed(0)+'%;height:100%"></div></div>')+'</td>'
         +'<td style="text-align:right;padding:7px 4px">'
         +(overdue?'<span style="color:var(--red);font-size:10px;font-weight:700">OVERDUE</span>'
           :'<span style="color:'+(effectiveStatus(inv._pid,inv)==='Active'?'var(--green)':'var(--dim)')+';font-size:10px">'+effectiveStatus(inv._pid,inv)+'</span>')
@@ -2685,7 +2907,7 @@ function analyticsHTML(){
   return '<div class="page-header">'
     +'<div class="page-eyebrow" style="color:'+anlColor+'">'+anlTitle+'</div>'
     +'<div class="page-title">Analytics</div>'
-    +'<div class="page-sub">'+allInv.length+' deal'+(allInv.length!==1?'s':'')+' · '+new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+'</div></div>'
+    +'<div class="page-sub">'+allInv.length+' deal'+(allInv.length!==1?'s':'')+' · '+new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+(notStarted.length?' · '+notStarted.length+' not started yet, left out of these figures':'')+'</div></div>'
     +'<div class="section-label">Executive Scorecard</div>'
     +scorecard
     +'<div class="wide-grid"><div>'
@@ -2740,8 +2962,8 @@ function initAnalyticsCharts(){
   if(c1&&isAllCharts){ anlChartInstances.portBar=new Chart(c1,{type:'bar',data:{
     labels:ports.map(p=>p.name),
     datasets:[
-      {label:'Deployed',    data:ports.map(p=>pData(p.id).investments.reduce((s,i)=>s+Number(i.deployed),0)),backgroundColor:'#C9A84C99',borderRadius:4},
-      {label:'Exp. Profit', data:ports.map(p=>pData(p.id).investments.reduce((s,i)=>s+expectedProfit(i),0)),backgroundColor:'#3FB95099',borderRadius:4},
+      {label:'New money',   data:ports.map(p=>pData(p.id).investments.filter(hasStarted).reduce((s,i)=>s+newMoney(p.id,i),0)),backgroundColor:'#C9A84C99',borderRadius:4},
+      {label:'Exp. Profit', data:ports.map(p=>pData(p.id).investments.filter(hasStarted).reduce((s,i)=>s+expectedProfit(i),0)),backgroundColor:'#3FB95099',borderRadius:4},
       {label:'Received',    data:ports.map(p=>pData(p.id).payments.reduce((s,pay)=>s+Number(pay.principal||0)+Number(pay.profit||0),0)),backgroundColor:'#58A6FF99',borderRadius:4},
     ]
   },options:{responsive:true,plugins:{legend:{position:'bottom',labels:{padding:12,boxWidth:10}}},
@@ -2869,13 +3091,12 @@ function renderMonthlyChart(){
     const firstKey=monthKey(months[0]),lastMonthStart=months[0];
     allInv.forEach(inv=>{
       if(effectiveStatus(inv._pid,inv)!=='Active')return;
-      const out=outstandingFor(inv._pid,inv);
-      if(out<=0.01)return;
-      const mat=maturityDate(inv);
-      if(!mat)return;
-      if(mat<lastMonthStart){buckets[firstKey]+=out;return;}
-      const key=monthKey(mat);
-      if(buckets[key]!==undefined)buckets[key]+=out;
+      scheduleStatus(inv._pid,inv).forEach(r=>{
+        if(r.unpaid<=0)return;
+        if(r.date<lastMonthStart){buckets[firstKey]+=r.unpaid;return;}
+        const key=monthKey(r.date);
+        if(buckets[key]!==undefined)buckets[key]+=r.unpaid;
+      });
     });
     mLabels=months.map(m=>monthLbl(m));
     mValues=months.map(m=>+buckets[monthKey(m)].toFixed(2));
@@ -2936,19 +3157,22 @@ function cashFlowBuckets(invs){
   const now=new Date();
   const b={overdue:0,d0_30:0,d31_60:0,d61_90:0,beyond90:0};
   const items={overdue:[],d0_30:[],d31_60:[],d61_90:[],beyond90:[]};
+  // Each scheduled payment's unpaid part goes in the window of its own due date, so the buckets
+  // still add up to outstanding. With the default schedule that is the maturity date, as before.
   invs.forEach(i=>{
     if(effectiveStatus(i._pid,i)!=='Active')return;
     const out=outstandingFor(i._pid,i);
     if(out<=0.01)return;
-    const mat=maturityDate(i);
-    let key;
-    if(!mat)key='beyond90';
-    else{
-      const days=Math.ceil((mat-now)/86400000);
-      key=days<0?'overdue':days<=30?'d0_30':days<=60?'d31_60':days<=90?'d61_90':'beyond90';
-    }
-    b[key]+=out;
-    items[key].push({inv:i,out,mat});
+    const rows=scheduleStatus(i._pid,i).filter(r=>r.unpaid>0);
+    const per={};
+    if(!rows.length)per.beyond90={out,mat:null};
+    rows.forEach(r=>{
+      const days=r.days;
+      const key=days<0?'overdue':days<=30?'d0_30':days<=60?'d31_60':days<=90?'d61_90':'beyond90';
+      if(!per[key])per[key]={out:0,mat:r.date};
+      per[key].out+=r.unpaid;
+    });
+    Object.keys(per).forEach(key=>{b[key]+=per[key].out;items[key].push({inv:i,out:per[key].out,mat:per[key].mat});});
   });
   Object.keys(items).forEach(k=>items[k].sort((a,b2)=>b2.out-a.out));
   return{buckets:b,items};
@@ -2970,7 +3194,7 @@ function cashFlowHTML(data){
     const detail=open?'<div style="margin-top:8px;padding-top:2px;padding-left:14px;margin-left:4px;border-left:2px solid '+r.color+'44">'+(list.length?list.map(it=>
       '<div onclick="event.stopPropagation();openDetail('+it.inv.id+',\''+it.inv._pid+'\')" style="display:flex;justify-content:space-between;align-items:center;padding:6px 0 6px 8px;border-top:1px solid var(--border);cursor:pointer">'
       +'<div><div style="color:var(--text);font-size:12px;font-weight:600">'+it.inv.company+'</div>'
-      +'<div style="color:var(--muted);font-size:10px">'+(it.inv._pname||pInfo(it.inv._pid).name)+(it.mat?' · '+fmtMonthYear(it.mat):'')+'</div></div>'
+      +'<div style="color:var(--muted);font-size:10px">'+(it.inv._pname||pInfo(it.inv._pid).name)+(it.mat?' · '+fmtDate(it.mat):'')+'</div></div>'
       +'<div style="color:'+r.color+';font-size:12px;font-weight:700">'+fmt(it.out)+'</div>'
       +'</div>').join(''):'<div style="color:var(--muted);font-size:11px;padding:6px 0 6px 8px">No deals in this window</div>')+'</div>':'';
     return'<div style="margin-bottom:10px;cursor:pointer" onclick="toggleCashFlowBucket(\''+r.key+'\')">'
@@ -2989,17 +3213,15 @@ function cashFlowHTML(data){
 // COLLECTIONS / AGING
 // Two focused lists for follow-up: deals already past maturity with money still outstanding,
 // and deals maturing within 30 days that still have an outstanding balance (early warning).
+// Uses the one overdue rule (overdueInfo): _out is the late amount for overdue deals and the next
+// payment for upcoming ones. With the default schedule both equal the full outstanding, as before.
 function collectionsList(invs){
-  const now=new Date();
   const overdue=[],upcoming=[];
   invs.forEach(i=>{
-    if(effectiveStatus(i._pid,i)!=='Active')return;
-    const out=outstandingFor(i._pid,i);
-    const mat=maturityDate(i);
-    if(out<=0.01||!mat)return;
-    const days=Math.ceil((mat-now)/86400000);
-    if(days<0)overdue.push({...i,_days:days,_out:out});
-    else if(days<=30)upcoming.push({...i,_days:days,_out:out});
+    const od=overdueInfo(i._pid,i);
+    if(od){overdue.push({...i,_days:-od.days,_out:od.amount,_when:od.since});return;}
+    const nx=nextDueInfo(i._pid,i);
+    if(nx&&nx.days<=30)upcoming.push({...i,_days:nx.days,_out:nx.amount,_when:nx.date});
   });
   overdue.sort((a,b)=>a._days-b._days);
   upcoming.sort((a,b)=>a._days-b._days);
@@ -3012,14 +3234,14 @@ function collectionsHTML(list){
     const label=late?Math.abs(i._days)+'d overdue':i._days+'d left';
     return`<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);cursor:pointer" onclick="openDetail(${i.id},'${i._pid}')">
       <div><div style="color:var(--text);font-size:13px;font-weight:600">${i.company}</div>
-      <div style="color:var(--muted);font-size:11px">${i._pname||pInfo(i._pid).name} · ${fmtMonthYear(maturityDate(i))}</div></div>
+      <div style="color:var(--muted);font-size:11px">${i._pname||pInfo(i._pid).name} · ${late?'due ':''}${fmtDate(i._when)}</div></div>
       <div style="text-align:right"><div style="color:var(--gold);font-size:13px;font-weight:700">${fmt(i._out)}</div>
       <div style="color:${band};font-size:11px">${label}</div></div></div>`;
   };
   let html='';
   if(list.overdue.length)html+='<div style="color:var(--red);font-size:12px;font-weight:700;margin-bottom:4px">⚠ Overdue ('+list.overdue.length+')</div>'+list.overdue.map(row).join('');
-  if(list.upcoming.length)html+='<div style="color:var(--gold);font-size:12px;font-weight:700;margin:'+(list.overdue.length?'14px':'0')+' 0 4px">Maturing in 30 Days ('+list.upcoming.length+')</div>'+list.upcoming.map(row).join('');
-  if(!list.overdue.length&&!list.upcoming.length)html='<div class="empty">Nothing overdue or maturing soon</div>';
+  if(list.upcoming.length)html+='<div style="color:var(--gold);font-size:12px;font-weight:700;margin:'+(list.overdue.length?'14px':'0')+' 0 4px">Due in 30 Days ('+list.upcoming.length+')</div>'+list.upcoming.map(row).join('');
+  if(!list.overdue.length&&!list.upcoming.length)html='<div class="empty">Nothing overdue or due soon</div>';
   return html;
 }
 
@@ -3110,6 +3332,13 @@ function dataHealthChecks(){
     });
   });
 
+  // Unlinked rollovers (Fix 2): suggested only, linked with the button
+  rolloverSuggestions().forEach(x=>{
+    issues.push({severity:'warning',pid:x.pid,invId:x.child.id,
+      action:{label:'Link',onclick:"linkRollover('"+x.pid+"',"+x.child.id+","+x.parent.id+")"},
+      message:'"'+escHTML(x.child.company)+'" ('+escHTML(x.pname)+') starts the day "'+escHTML(x.parent.company)+'" matures, for its full return. It looks like a rollover. Linking stops the rolled money counting as new money.'});
+  });
+
   return issues;
 }
 function dataHealthHTML(){
@@ -3122,7 +3351,8 @@ function dataHealthHTML(){
     return`<div style="padding:8px 0;border-bottom:1px solid var(--border);${clickable?'cursor:pointer':''}"${clickable?` onclick="openDetail(${i.invId},'${i.pid}')"`:''}>
       <div style="display:flex;gap:6px;align-items:flex-start">
         <span style="color:${color};font-size:12px;flex-shrink:0">●</span>
-        <div style="color:var(--text);font-size:12px;line-height:1.5">${i.message}</div>
+        <div style="color:var(--text);font-size:12px;line-height:1.5;flex:1">${i.message}</div>
+        ${i.action?`<button class="dash-log-btn" onclick="event.stopPropagation();${i.action.onclick}">${i.action.label}</button>`:''}
       </div></div>`;
   };
   return'<div style="color:var(--muted);font-size:12px;margin-bottom:10px">'+errs.length+' issue'+(errs.length!==1?'s':'')+' to fix · '+warns.length+' item'+(warns.length!==1?'s':'')+' worth checking</div>'
@@ -3192,8 +3422,8 @@ function renderPaymentTable(pays,pid){
       +'<td style="text-align:right;padding:8px 4px;color:var(--blue);font-weight:700">'+(Number(p.principal||0)>0?fmt(p.principal):'-')+'</td>'
       +'<td style="text-align:right;padding:8px 4px;color:var(--green);font-weight:700">'+(Number(p.profit||0)>0?fmt(p.profit):'-')+'</td>'
       +'<td style="text-align:right;padding:8px 4px;white-space:nowrap">'
-      +'<button onclick="openEditPayment('+p.id+',\''+pid+'\')" style="background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:4px">&#9998;</button>'
-      +'<button onclick="deletePayment('+p.id+',\''+pid+'\')" style="background:none;border:none;color:var(--dim);font-size:16px;cursor:pointer;padding:4px">&times;</button>'
+      +(p.rollover?'<span style="color:var(--muted);font-size:11px">auto</span>':'<button onclick="openEditPayment('+p.id+',\''+pid+'\')" style="background:none;border:none;color:var(--muted);font-size:14px;cursor:pointer;padding:4px">&#9998;</button>'
+      +'<button onclick="deletePayment('+p.id+',\''+pid+'\')" style="background:none;border:none;color:var(--dim);font-size:16px;cursor:pointer;padding:4px">&times;</button>')
       +'</td></tr>';
   });
   html+='</table>';
