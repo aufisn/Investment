@@ -259,6 +259,7 @@ body{font-family:'Manrope',-apple-system,'Segoe UI',sans-serif;font-size:14px}
 .prow2 .n span.late{color:var(--red);font-weight:600}
 .prow2 .n span.soon{color:var(--gold);font-weight:600}
 .prow2 .v{text-align:right;flex:none}
+.prow2 .n .pdot{display:inline-block}
 .prow2 .v b{display:block;font-size:16px;font-weight:400;font-variant-numeric:tabular-nums;color:var(--text)}
 .prow2 .v small{font-size:11px;color:var(--muted)}
 .pdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}
@@ -303,7 +304,6 @@ body{font-family:'Manrope',-apple-system,'Segoe UI',sans-serif;font-size:14px}
   .page-header{padding:14px 0 10px}
 }
 @media (min-width:1100px){.top-nav{width:190px}}
-@media (max-width:719px){.pb-tools .sw{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <link rel="manifest" href="manifest.json">
@@ -3181,7 +3181,7 @@ function analyticsHTML(){
       +card('Needs follow-up',collectionsHTML(collectionsList(allInv)))
       +'</div>';
   }
-  return'<div class="fitpage">'+head+scorecard+'<div class="grow">'+body+'</div></div>';
+  return'<div class="fitpage">'+head+(anlSection==='overview'?scorecard:'')+'<div class="grow">'+body+'</div></div>';
 }
 
 function initAnalyticsCharts(){
@@ -3219,7 +3219,7 @@ function initAnalyticsCharts(){
   const c3=document.getElementById('anl-port-donut');
   if(c3&&isAllCharts){ anlChartInstances.portDonut=new Chart(c3,{type:'doughnut',data:{
     labels:ports.map(p=>p.name),
-    datasets:[{data:ports.map(p=>pData(p.id).investments.reduce((s,i)=>s+Number(i.deployed),0)),
+    datasets:[{data:ports.map(p=>pData(p.id).investments.filter(hasStarted).reduce((s,i)=>s+newMoney(p.id,i),0)),
       backgroundColor:ports.map(p=>p.color),borderColor:cssVar('--card'),borderWidth:3}]
   },options:{responsive:true,plugins:{legend:{position:'bottom',labels:{padding:8,boxWidth:10}}}}});}
 
