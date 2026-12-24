@@ -1,9 +1,9 @@
-const CACHE_NAME = 'ipt-v7'; // bump this string on every deploy that changes a precached file
+const CACHE_NAME = 'ipt-v8'; // bump this string on every deploy that changes a precached file
 const PRECACHE_URLS = [
   './', './index.html', './manifest.json',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png',
   './apple-touch-icon.png', './favicon-32.png',
-  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap',
+  'https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap',
   'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js'
 ];
 
