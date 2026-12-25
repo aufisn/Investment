@@ -1,0 +1,7 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Narrow check</title><body style="margin:0;background:#888;display:flex;gap:10px">
+<iframe id="a" style="width:344px;height:880px;border:0"></iframe><iframe id="b" style="width:412px;height:880px;border:0"></iframe><iframe id="c" style="width:412px;height:880px;border:0"></iframe>
+<script>
+const sl=t=>new Promise(r=>setTimeout(r,t));
+const run=async(id,c,dark,tap,setup)=>{const f=document.getElementById(id);f.src='sync-check.html';await new Promise(r=>f.onload=r);await sl(2500);const w=f.contentWindow,d=w.document;if(dark)w.toggleTheme();if(c){d.querySelector('[data-c='+c+']').click();await sl(2200);}if(setup)w.eval("setupSection='sync';setTab('setup')");if(tap)d.getElementById('sync-btn').click();};
+run('a','offline',false,false);run('b','both',true,true);run('c','gist',false,false,true);
+</script>
