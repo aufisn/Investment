@@ -184,10 +184,10 @@ canvas{max-width:100%}
 }
 
 /* ═════════ Redesign (Dec 2026): light by default, dark toggle, soft controls, 4 screens ═════════ */
-:root{color-scheme:light;--bg:#e9e6e0;--surface:#efede8;--card:#ffffff;--border:#dcd7cd;--gold:#9c7724;--gold-light:#7a5c17;--gold-dim:#c9ad6a;--gold-bg:#f1e8d2;--text:#1c1e1d;--muted:#6f6b63;--dim:#a19c92;--green:#2e7d46;--green-bg:#e2f0e5;--red:#c9372c;--red-bg:#fbe5e2;--blue:#2f6aa8;--blue-bg:#e2ecf7;--purple:#7451bd;--purple-bg:#eee7f8;--orange:#a8650f;--orange-bg:#f7ead5;
+:root{color-scheme:light;--bg:#e9e6e0;--surface:#efede8;--card:#ffffff;--border:#dcd7cd;--gold:#9c7724;--gold-light:#7a5c17;--gold-dim:#c9ad6a;--gold-bg:#f1e8d2;--text:#1c1e1d;--muted:#6f6b63;--dim:#a19c92;--green:#2e7d46;--green-bg:#e2f0e5;--red:#c9372c;--red-bg:#fbe5e2;--blue:#2f6aa8;--blue-bg:#e2ecf7;--purple:#7451bd;--purple-bg:#eee7f8;--orange:#a8650f;--sync-warn:#dc6a00;--orange-bg:#f7ead5;
  --ctl:#efede8;--acc-btn:#d6b25e;--sh:0 1px 2px rgba(40,35,25,.05),0 8px 24px rgba(40,35,25,.07);
  --nu:5px 5px 12px rgba(150,140,120,.38),-5px -5px 12px rgba(255,255,255,.95);--nus:3px 3px 7px rgba(150,140,120,.35),-3px -3px 7px rgba(255,255,255,.95);--ni:inset 3px 3px 7px rgba(150,140,120,.38),inset -3px -3px 7px rgba(255,255,255,.9)}
-:root[data-theme=dark]{color-scheme:dark;--bg:#16171a;--surface:#202226;--card:#2a2d31;--border:#3a3d43;--gold:#d8b465;--gold-light:#ecd08e;--gold-dim:#8b6e2e;--gold-bg:#2f2817;--text:#eeece7;--muted:#a29f97;--dim:#6d6a64;--green:#5cc27a;--green-bg:#17291d;--red:#ff6b5e;--red-bg:#3a1c19;--blue:#6fb0f5;--blue-bg:#172536;--purple:#c4a0ff;--purple-bg:#271c3d;--orange:#e3a54a;--orange-bg:#33260f;
+:root[data-theme=dark]{color-scheme:dark;--bg:#16171a;--surface:#202226;--card:#2a2d31;--border:#3a3d43;--gold:#d8b465;--gold-light:#ecd08e;--gold-dim:#8b6e2e;--gold-bg:#2f2817;--text:#eeece7;--muted:#a29f97;--dim:#6d6a64;--green:#5cc27a;--green-bg:#17291d;--red:#ff6b5e;--red-bg:#3a1c19;--blue:#6fb0f5;--blue-bg:#172536;--purple:#c4a0ff;--purple-bg:#271c3d;--orange:#e3a54a;--sync-warn:#ff9a2e;--orange-bg:#33260f;
  --ctl:#202226;--acc-btn:#d8b465;--sh:0 1px 2px rgba(0,0,0,.3),0 10px 26px rgba(0,0,0,.25);
  --nu:5px 5px 12px rgba(0,0,0,.6),-4px -4px 10px rgba(255,255,255,.05);--nus:3px 3px 7px rgba(0,0,0,.55),-3px -3px 7px rgba(255,255,255,.05);--ni:inset 3px 3px 7px rgba(0,0,0,.6),inset -3px -3px 6px rgba(255,255,255,.05)}
 body{font-family:'Manrope',-apple-system,'Segoe UI',sans-serif;font-size:14px}
@@ -219,10 +219,33 @@ body{font-family:'Manrope',-apple-system,'Segoe UI',sans-serif;font-size:14px}
 .ib{width:38px;height:38px;border-radius:50%;border:0;background:var(--ctl);box-shadow:var(--nus);display:grid;place-items:center;color:var(--text);cursor:pointer}
 .ib:active{box-shadow:var(--ni)}
 .ib svg{width:17px;height:17px}
+.sync-btn{position:relative}
+.sync-btn i{position:absolute;top:0;right:0;width:11px;height:11px;border-radius:50%;box-sizing:border-box;box-shadow:0 0 0 2px var(--bg);background:var(--bg);border:2px solid var(--muted)}
+.sync-btn[data-s=ok] i{background:var(--green);border:0}
+.sync-btn[data-s=push] i,.sync-btn[data-s=pull] i,.sync-btn[data-s=both] i{background:var(--sync-warn);border:0}
+.sync-btn[aria-busy=true] svg{opacity:.55;animation:sync-spin 1s linear infinite}
+@keyframes sync-spin{to{transform:rotate(360deg)}}
+.sync-line{font-size:12px;font-weight:600;color:var(--muted)}
+.sync-line[data-s=ok]{color:var(--green)}
+.sync-line[data-s=push],.sync-line[data-s=pull],.sync-line[data-s=both]{color:var(--orange)}
+.sync-note{color:var(--muted);font-size:13px;line-height:1.6;margin-bottom:14px}
+.sync-diff{background:var(--card);border-radius:14px;padding:10px 14px;margin-bottom:14px;font-size:12px;line-height:1.6;color:var(--text);word-break:break-word}
+.sync-diff small{display:block;font-size:12px;color:var(--muted)}
+.modal .btn.sync-pick{text-align:left;border-radius:18px;padding:13px 18px;font-size:14px;line-height:1.45}
+.sync-pick small{display:block;font-size:12px;font-weight:500;opacity:.8}
+.toast{max-width:calc(100vw - 32px);width:max-content;white-space:normal;text-align:center}
 .sw{position:relative;width:60px;height:32px;border-radius:999px;border:0;background:var(--ctl);box-shadow:var(--ni);padding:0;cursor:pointer;flex-shrink:0}
 .sw i{position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:var(--ctl);box-shadow:var(--nus);display:grid;place-items:center;color:var(--gold);transition:left .2s}
 .sw i svg{width:14px;height:14px}
 :root[data-theme=dark] .sw i{left:32px}
+/* the tools stay in sight while the portfolio names scroll underneath */
+.pb-tools{position:sticky;right:-12px;margin-right:-12px;padding:4px 12px 4px 10px;background:var(--bg)}
+@media (max-width:480px){
+  .pb-tools{gap:6px;padding-left:8px}
+  .sw{width:38px;height:38px;box-shadow:var(--nus)}
+  .sw i,:root[data-theme=dark] .sw i{top:7px;left:7px;box-shadow:none}
+}
+@media (min-width:720px){.pb-tools{right:-20px;margin-right:-20px;padding-right:20px}}
 /* navigation: 4 screens */
 .top-nav{background:transparent;border:0;padding:6px 10px;gap:6px}
 .top-nav-btn{border:0!important;border-radius:14px;color:var(--muted)!important}
@@ -469,6 +492,7 @@ function saveState(opts){
   _lastSavedJSON=nextJSON;
   syncConfig.localChangeSeq=(syncConfig.localChangeSeq||0)+1;
   saveSyncConfig(syncConfig);
+  paintSync();
   let lines=[];
   try{lines=opts.label?[opts.label]:describeChanges(JSON.parse(prevJSON),state);}catch(e){}
   if(!lines.length)lines=['Data updated'];
@@ -608,13 +632,16 @@ function describeChanges(prev,next){
 }
 
 // Replaces in-memory state from a JSON string and fills in fields older backups may lack
-function adoptState(json){
+function normaliseState(json){
   const parsed=JSON.parse(json);
   if(parsed.odRate===undefined)parsed.odRate=4.75;
   if(parsed.targetRoi===undefined)parsed.targetRoi=15;
   if(parsed.capitalRowLimit===undefined)parsed.capitalRowLimit=7;
   ['loans','loanPayments','equityFlows','odFlows'].forEach(k=>{if(!parsed[k])parsed[k]=[];});
-  state=parsed;
+  return parsed;
+}
+function adoptState(json){
+  state=normaliseState(json);
   if(!state.portfolios.some(p=>p.id===currentPortfolio)&&currentPortfolio!=='all')currentPortfolio=state.portfolios[0]?.id||'all';
   if(detailId!=null&&!(pData(detailPortfolio).investments||[]).some(i=>i.id===detailId)){detailId=null;if(currentTab==='detail')currentTab='investments';}
 }
@@ -627,6 +654,7 @@ function undoLast(){
   _lastSavedJSON=u.json;
   syncConfig.localChangeSeq=(syncConfig.localChangeSeq||0)+1;
   saveSyncConfig(syncConfig);
+  paintSync();
   let lines=[];
   try{lines=describeChanges(JSON.parse(currentJSON),state);}catch(e){}
   recordHistory(['Undid: '+u.summary].concat(lines.slice(0,5)));
@@ -677,7 +705,8 @@ function historySectionHTML(){
 function escHTML(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 // ═══════════════════════════════════════════════════════════════
-// GITHUB GIST SYNC — manual, whole-state push/pull (no auto-merge).
+// GITHUB GIST SYNC — manual, whole-state push/pull (no auto-merge). Every sync looks at the Gist
+// first, so newer data there is never overwritten without asking (see syncNow).
 // Credentials and sync bookkeeping are kept in a SEPARATE localStorage key from the app's own
 // state, so (a) "Export to JSON" never leaks the token, and (b) the Gist payload itself never
 // contains the token used to access it. The token is stored AES-GCM-encrypted under a key derived
@@ -703,6 +732,9 @@ function loadSyncConfig(){
         lastSyncedRemoteUpdatedAt:typeof cfg.lastSyncedRemoteUpdatedAt==='string'?cfg.lastSyncedRemoteUpdatedAt:null,
         localChangeSeq:Number.isFinite(cfg.localChangeSeq)?cfg.localChangeSeq:0,
         syncedSeq:Number.isFinite(cfg.syncedSeq)?cfg.syncedSeq:0,
+        // Fingerprint of the exact Gist text at the last sync, and of a push whose answer never arrived
+        lastSyncedHash:typeof cfg.lastSyncedHash==='string'?cfg.lastSyncedHash:'',
+        pendingPush:cfg.pendingPush&&cfg.pendingPush.hash?cfg.pendingPush:null,
       };
     }
   }catch(e){}
@@ -733,27 +765,38 @@ function syncApiErrorMessage(status){
   if(status===403)return'GitHub blocked the request (rate limit or token scope) — try again shortly.';
   return'GitHub returned an error (status '+status+').';
 }
+// no-store: GitHub lets browsers reuse an answer for a minute, which would hide another device's push
+async function gistFetch(url,opts){
+  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),20000);
+  try{return await fetch(url,Object.assign({cache:'no-store',signal:ctl.signal},opts));}
+  catch(e){throw new Error(navigator.onLine===false?'You\'re offline — the Gist can\'t be reached':'Couldn\'t reach GitHub — try again');}
+  finally{clearTimeout(timer);}
+}
+function looksLikeBackup(text){
+  try{const p=JSON.parse(text);return!!(p&&(p.format===GIST_FORMAT||p.portfolios));}catch(e){return false;}
+}
+// content is '' when the Gist has no tracker file yet
 async function fetchGistFile(gistId,token,preferredFilename){
-  const res=await fetch(GITHUB_API+'/gists/'+encodeURIComponent(gistId),{headers:authHeaders(token)});
+  const res=await gistFetch(GITHUB_API+'/gists/'+encodeURIComponent(gistId),{headers:authHeaders(token)});
   if(!res.ok)throw new Error(syncApiErrorMessage(res.status));
   const gist=await res.json();
   const files=gist.files||{};
-  let filename=preferredFilename,file=files[filename];
-  if(!file){
-    const names=Object.keys(files);
-    if(names.length===1){filename=names[0];file=files[filename];}
-  }
-  if(!file)throw new Error('No file named "'+preferredFilename+'" was found in that Gist.');
-  let content=file.content||'';
-  if(file.truncated&&file.raw_url){
-    const rawRes=await fetch(file.raw_url);
+  const read=async f=>{
+    if(!f.truncated||!f.raw_url)return f.content||'';
+    const rawRes=await gistFetch(f.raw_url,{});
     if(!rawRes.ok)throw new Error('Could not fetch the full Gist content.');
-    content=await rawRes.text();
+    return rawRes.text();
+  };
+  if(files[preferredFilename])return{content:await read(files[preferredFilename]),updatedAt:gist.updated_at,filename:preferredFilename};
+  const names=Object.keys(files);
+  if(names.length===1){          // a backup saved under another name; anything else is left alone
+    const content=await read(files[names[0]]);
+    if(looksLikeBackup(content))return{content,updatedAt:gist.updated_at,filename:names[0]};
   }
-  return{content,updatedAt:gist.updated_at,filename};
+  return{content:'',updatedAt:gist.updated_at,filename:preferredFilename};
 }
 async function pushToGist(gistId,token,filename,jsonText){
-  const res=await fetch(GITHUB_API+'/gists/'+encodeURIComponent(gistId),{
+  const res=await gistFetch(GITHUB_API+'/gists/'+encodeURIComponent(gistId),{
     method:'PATCH',
     headers:Object.assign({'Content-Type':'application/json'},authHeaders(token)),
     body:JSON.stringify({files:{[filename]:{content:jsonText}}})
@@ -770,13 +813,16 @@ async function connectSync(){
   const tokenEnc=_sessionKey?await encryptSecret(token):null;
   syncConfig={gistId,token,tokenEnc,syncKey:syncConfig.syncKey||null,filename:syncConfig.filename||'investment-portfolio-tracker-state.json',lastSyncedAt:null,lastSyncedRemoteUpdatedAt:null,localChangeSeq:syncConfig.localChangeSeq||1,syncedSeq:0};
   saveSyncConfig(syncConfig);
+  resetSyncCheck();
   render();
-  showToast('Connected — push or pull to sync ✓');
+  showToast('Connected ✓');
+  checkSync(true);
 }
 function disconnectSync(){
   if(!confirm('Disconnect from the Gist? Your local data is unaffected — this only forgets the connection on this device.'))return;
   syncConfig={gistId:'',token:'',tokenEnc:null,syncKey:syncConfig.syncKey||null,filename:syncConfig.filename,lastSyncedAt:null,lastSyncedRemoteUpdatedAt:null,localChangeSeq:syncConfig.localChangeSeq,syncedSeq:0};
   saveSyncConfig(syncConfig);
+  resetSyncCheck();
   render();
   showToast('Disconnected');
 }
@@ -846,76 +892,258 @@ async function syncTokenReady(){
   if(!syncConfig.token){showToast('Access token unavailable — reconnect in Setup',true);return false;}
   return true;
 }
-async function syncPushNow(){
+// ─── WHERE THINGS STAND ─────────────────────────────────────────
+// This device's side is known at once (isSyncDirty). The Gist's side is only known after looking at
+// it, so it is kept in memory and starts unknown at every unlock — the dot is never green on a guess.
+//   unknown  not looked at yet, or the last look failed (error says why)
+//   same     unchanged since this device last synced
+//   newer    holds something this device hasn't seen
+//   empty    no tracker data in it
+let _remote={state:'unknown',at:0,error:''};
+let _syncBusy='';   // '' | 'check' (background look) | 'sync' (the user asked)
+let _syncRun=0;     // a newer run, a lock or a (dis)connect makes older ones stop quietly
+function resetSyncCheck(){_syncRun++;_syncBusy='';_remote={state:'unknown',at:0,error:''};}
+function syncState(){
+  if(!isSyncConnected())return'off';
+  const dirty=isSyncDirty(),newer=_remote.state==='newer';
+  if(dirty&&newer)return'both';
+  if(newer)return'pull';
+  if(dirty||_remote.state==='empty')return'push';
+  return _remote.state==='same'?'ok':'unknown';
+}
+function syncText(){
+  const s=syncState();
+  if(s==='off')return'Sync is not set up';
+  if(s==='ok')return'Up to date with the Gist';
+  if(s==='both')return'This device and the Gist have both changed';
+  if(s==='pull')return'The Gist has newer data';
+  if(s==='push')return _remote.state==='empty'?'The Gist has no data yet':'This device has changes to sync';
+  return _remote.error||(_syncBusy?'Checking the Gist…':'Gist not checked yet');
+}
+function syncTime(ts){return fmtDate(ts)+' '+new Date(ts).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});}
+function syncBtnHTML(){
+  return'<button class="ib sync-btn" id="sync-btn" onclick="syncNow(\'auto\')"'+Object.entries(syncBtnAttrs()).map(([k,v])=>' '+k+'="'+escHTML(v)+'"').join('')+'>'
+    +'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5"/></svg><i></i></button>';
+}
+function syncBtnAttrs(){
+  const s=syncState(),label=(_syncBusy==='sync'?'Syncing…':'Sync: '+syncText());
+  return{'data-s':s,'aria-busy':String(!!_syncBusy),'aria-label':label,title:label};
+}
+// Updates the button and Setup's status in place, without redrawing the screen
+function paintSync(){
+  const b=document.getElementById('sync-btn');
+  if(b)Object.entries(syncBtnAttrs()).forEach(([k,v])=>b.setAttribute(k,v));
+  const st=document.getElementById('sync-status');
+  if(st)st.innerHTML=syncStatusHTML();
+  ['sync-push-btn','sync-pull-btn'].forEach(id=>{const e=document.getElementById(id);if(e)e.disabled=_syncBusy==='sync';});
+}
+
+async function textHash(text){return HAS_SUBTLE?b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))):'';}
+function markSynced(seq,gist){
   const cfg=syncConfig;
-  if(!isSyncConnected()){showToast('Connect to a Gist first',true);return;}
-  if(!HAS_SUBTLE){showToast('Encrypted sync needs the app\'s secure (https) address',true);return;}
-  if(!(await syncTokenReady()))return;
-  const seqAtPushTime=cfg.localChangeSeq;
-  const jsonText=await encryptForGist(JSON.stringify(state));
-  if(!jsonText)return;
-  const btn=document.getElementById('sync-push-btn');
-  if(btn){btn.disabled=true;btn.textContent='Pushing…';}
+  cfg.syncedSeq=seq;
+  cfg.lastSyncedAt=new Date().toISOString();
+  cfg.lastSyncedRemoteUpdatedAt=gist.updatedAt;
+  cfg.lastSyncedHash=gist.hash;
+  cfg.filename=gist.filename;
+  cfg.pendingPush=null;
+  saveSyncConfig(cfg);
+  _remote={state:'same',at:Date.now(),error:''};
+}
+// Reads the Gist and works out whether it changed since the last sync. Changes nothing on either
+// side. Returns null if this run was overtaken (app locked, disconnected, newer run).
+async function lookAtGist(run){
+  const cfg=syncConfig,live=()=>run===_syncRun;
   try{
-    const result=await pushToGist(cfg.gistId,cfg.token,cfg.filename,jsonText);
-    cfg.syncedSeq=seqAtPushTime;
-    cfg.lastSyncedAt=new Date().toISOString();
-    cfg.lastSyncedRemoteUpdatedAt=result.updatedAt;
-    saveSyncConfig(cfg);
-    render();
-    showToast('Pushed to Gist ✓');
+    const g=await fetchGistFile(cfg.gistId,cfg.token,cfg.filename);
+    g.hash=await textHash(g.content);
+    g.parsed=null;g.json=null;       // json: the plain data, when it can be read without a password
+    try{g.parsed=JSON.parse(g.content);}catch(e){}
+    const known=cfg.lastSyncedHash,since=cfg.lastSyncedRemoteUpdatedAt?Date.parse(g.updatedAt)-Date.parse(cfg.lastSyncedRemoteUpdatedAt):NaN;
+    let kind='newer';
+    if(known&&g.hash===known)kind='same';
+    else if(cfg.pendingPush&&g.hash&&g.hash===cfg.pendingPush.hash){   // that push did arrive
+      if(!live())return null;
+      markSynced(cfg.pendingPush.seq,g);
+      return g;
+    }
+    // Synced by a version that kept no fingerprint: go by the Gist's own timestamp
+    else if(!known&&Math.abs(since)<=5000){kind='same';if(live()){cfg.lastSyncedHash=g.hash;saveSyncConfig(cfg);}}
+    else if(since<0)throw new Error('GitHub is still catching up — try again shortly');
+    else if(!g.content.trim())kind='empty';
+    else{
+      if(g.parsed&&g.parsed.format===GIST_FORMAT){
+        const key=cfg.syncKey&&cfg.syncKey.id===g.parsed.keyId?await localSyncKey():null;
+        if(key)try{g.json=await decryptSecret(g.parsed.data,key);}catch(e){}
+      }else if(g.parsed&&g.parsed.portfolios)g.json=g.content;
+      if(!live())return null;
+      let same=false;
+      try{if(g.json)same=JSON.stringify(normaliseState(g.json))===_lastSavedJSON;}catch(e){g.json=null;}
+      if(same){markSynced(cfg.localChangeSeq,g);return g;}             // both sides already hold the same data
+    }
+    if(!live())return null;
+    _remote={state:kind,at:Date.now(),error:''};
+    return g;
   }catch(e){
-    showToast(e.message||'Push failed',true);
+    if(!live())return null;
+    _remote={state:'unknown',at:Date.now(),error:e.message||'Couldn\'t check the Gist'};
+    throw e;
   }
 }
-async function syncPullNow(){
-  const cfg=syncConfig;
-  if(!isSyncConnected()){showToast('Connect to a Gist first',true);return;}
-  if(!(await syncTokenReady()))return;
-  if(!confirm('This replaces ALL data on this device with what\'s saved in the Gist. Anything entered here since your last sync is replaced too — a snapshot of it is kept in Setup → Snapshots. Continue?'))return;
-  const btn=document.getElementById('sync-pull-btn');
-  if(btn){btn.disabled=true;btn.textContent='Pulling…';}
-  try{
-    const remote=await fetchGistFile(cfg.gistId,cfg.token,cfg.filename);
-    cfg.filename=remote.filename;
-    if(!remote.content||!remote.content.trim()){showToast('Gist is empty — push from here first',true);render();return;}
-    let content=remote.content,parsed=JSON.parse(content);
-    if(parsed&&parsed.format===GIST_FORMAT){            // encrypted copy (plain copies from older versions still load)
-      content=await decryptFromGist(parsed);
-      if(content==null){render();return;}
-      parsed=JSON.parse(content);
-    }
-    if(!parsed||!parsed.portfolios){showToast('Gist content is not a valid backup',true);render();return;}
-    const prevJSON=_lastSavedJSON;
-    adoptState(content);
-    const pulledJSON=JSON.stringify(state);
-    if(pulledJSON!==prevJSON){
-      takeSnapshot('Before Gist pull',prevJSON);
-      _undoStack.push({json:prevJSON,summary:'Gist pull'});
-      let lines=[];try{lines=describeChanges(JSON.parse(prevJSON),state).slice(0,20);}catch(e){}
-      recordHistory(['Pulled data from the Gist'].concat(lines));
-    }
-    secureWrite(STORE_KEY,pulledJSON);
-    _lastSavedJSON=pulledJSON;
-    cfg.syncedSeq=cfg.localChangeSeq; // pulling also counts as "caught up"
-    cfg.lastSyncedAt=new Date().toISOString();
-    cfg.lastSyncedRemoteUpdatedAt=remote.updatedAt;
-    saveSyncConfig(cfg);
-    currentPortfolio=state.portfolios[0]?.id||'wadiaa';
-    currentTab='dashboard';
-    render();
-    showToast('Pulled from Gist ✓');
-  }catch(e){
-    showToast(e.message||'Pull failed',true);
-    render();
+// Quiet look at the Gist for the dot: on unlock, on coming back to the app, and now and then while
+// it's open — at most once a minute. Never asks for a password and never changes data.
+async function checkSync(force){
+  if(!_unlocked||_syncBusy||!isSyncConnected())return;
+  if(!force&&Date.now()-_remote.at<60000)return;
+  if(!HAS_SUBTLE)_remote={state:'unknown',at:Date.now(),error:'Sync needs the app\'s secure (https) address'};
+  else if(!syncConfig.token)_remote={state:'unknown',at:Date.now(),error:'Tap to enter your password and check the Gist'};
+  else if(navigator.onLine===false)_remote={state:'unknown',at:Date.now(),error:'You\'re offline — the Gist can\'t be checked'};
+  else{
+    const run=++_syncRun;
+    _syncBusy='check';paintSync();
+    try{await lookAtGist(run);}catch(e){}
+    if(run!==_syncRun)return;
+    _syncBusy='';
   }
+  paintSync();
+}
+window.addEventListener('online',()=>checkSync(true));
+window.addEventListener('offline',()=>{if(_syncBusy!=='sync'&&isSyncConnected()){resetSyncCheck();checkSync(true);}});
+setInterval(()=>{if(document.visibilityState==='visible'&&Date.now()-_remote.at>300000)checkSync();},60000);
+
+// ─── SYNCING ────────────────────────────────────────────────────
+// One path for the top-bar button ('auto') and Setup's Push and Pull:
+//   only this device changed → push      only the Gist changed → pull, after a confirmation
+//   neither changed → nothing to do      both changed → the user picks which copy to keep
+async function syncNow(intent){
+  if(_syncBusy==='sync')return;        // ignore double taps
+  if(!isSyncConnected()){
+    if(intent==='auto'){setupSection='sync';setTab('setup');}
+    showToast('Connect to your Gist first',true);return;
+  }
+  if(!HAS_SUBTLE&&intent!=='pull'){showToast('Encrypted sync needs the app\'s secure (https) address',true);return;}
+  const run=++_syncRun,live=()=>run===_syncRun;
+  _syncBusy='sync';paintSync();
+  try{
+    if(!(await syncTokenReady())||!live())return;
+    let agreed=null;                   // the Gist copy the user agreed to overwrite
+    for(;;){
+      const g=await lookAtGist(run);
+      if(!g)return;
+      const gist=_remote.state,dirty=isSyncDirty();
+      let act;
+      if(gist==='empty'){if(intent==='pull'){showToast('Gist is empty — push from here first',true);return;}act='push';}
+      else if(gist==='same')act=intent==='pull'?(dirty?'confirm':'none'):(dirty||intent==='push'?'push':'none');
+      else act=dirty||intent==='push'||!isTrackerCopy(g)?'choose':'confirm';
+      if(act==='choose'&&agreed===g.hash)act='push';
+      if(act==='choose'||act==='confirm'){
+        const pick=await askSync(act,g,dirty);
+        if(!pick||!live())return;
+        if(pick==='push'){agreed=g.hash;continue;}   // look once more: the Gist may have moved on meanwhile
+        act='pull';
+      }
+      if(act==='none')showToast('Up to date with the Gist ✓');
+      else if(act==='push')await pushState(g,live);
+      else await pullState(g,live);
+      return;
+    }
+  }catch(e){
+    if(live())showToast(e.message||'Sync failed',true);
+  }finally{
+    if(live()){_syncBusy='';paintSync();}
+  }
+}
+function syncPushNow(){return syncNow('push');}
+function syncPullNow(){return syncNow('pull');}
+function isTrackerCopy(g){return!!(g.parsed&&(g.parsed.format===GIST_FORMAT||g.parsed.portfolios));}
+
+async function pushState(g,live){
+  const cfg=syncConfig,seq=cfg.localChangeSeq;
+  const text=await encryptForGist(JSON.stringify(state));
+  if(!text||!live())return;
+  const hash=await textHash(text);
+  if(!live())return;
+  if(_remote.state==='newer'&&g.json)takeSnapshot('Gist copy replaced by a push',g.json);
+  cfg.pendingPush={hash,seq};saveSyncConfig(cfg);
+  const res=await pushToGist(cfg.gistId,cfg.token,g.filename,text);
+  if(cfg!==syncConfig)return;
+  markSynced(seq,{updatedAt:res.updatedAt,hash,filename:g.filename});
+  if(!live())return;
+  if(currentTab==='setup')render();
+  showToast('Pushed to Gist ✓');
+}
+async function pullState(g,live){
+  const cfg=syncConfig;
+  let content=g.json;
+  if(!content)content=g.parsed&&g.parsed.format===GIST_FORMAT?await decryptFromGist(g.parsed):g.content;
+  if(content==null||!live())return;    // cancelled, wrong password, or locked meanwhile
+  let next=null;try{next=normaliseState(content);}catch(e){}
+  if(!next||!Array.isArray(next.portfolios)){showToast('Gist content is not a valid backup',true);return;}
+  const prevJSON=_lastSavedJSON;
+  adoptState(content);
+  const pulledJSON=JSON.stringify(state);
+  if(pulledJSON!==prevJSON){
+    takeSnapshot('Before Gist pull',prevJSON);
+    _undoStack.push({json:prevJSON,summary:'Gist pull'});
+    let lines=[];try{lines=describeChanges(JSON.parse(prevJSON),state).slice(0,20);}catch(e){}
+    recordHistory(['Pulled data from the Gist'].concat(lines));
+  }
+  secureWrite(STORE_KEY,pulledJSON);
+  _lastSavedJSON=pulledJSON;
+  markSynced(cfg.localChangeSeq,g);
+  render();
+  showToast('Pulled from Gist ✓');
+}
+// Asks before data is replaced. Resolves to 'push', 'pull' or null (closed, or the app locked).
+function askSync(kind,g,dirty){
+  const here=syncConfig.lastSyncedAt?' since the last sync ('+syncTime(syncConfig.lastSyncedAt)+')':'';
+  const saved=' (saved '+syncTime(g.updatedAt)+')';
+  const readable=isTrackerCopy(g);
+  let diff='';
+  try{
+    const lines=g.json?describeChanges(JSON.parse(_lastSavedJSON),normaliseState(g.json)):[];
+    if(lines.length)diff='<div class="sync-diff"><small>What the Gist\'s copy would change here</small>'
+      +lines.slice(0,4).map(l=>'<div>'+escHTML(l.length>140?l.slice(0,140)+'…':l)+'</div>').join('')
+      +(lines.length>4?'<small>and '+(lines.length-4)+' more</small>':'')+'</div>';
+  }catch(e){}
+  const pick=(v,cls,t,sub)=>'<button class="btn '+cls+' sync-pick" onclick="answerSync(\''+v+'\')">'+t+'<small>'+sub+'</small></button>';
+  const keepSub=g.json?'The Gist\'s copy is replaced. A snapshot of it is kept on this device.':'The Gist\'s copy is replaced. GitHub keeps the old one in the Gist\'s revisions.';
+  let title,note,buttons;
+  if(kind==='confirm'){
+    title=dirty?'Go back to the Gist\'s copy?':'Load the newer data from the Gist?';
+    note='This replaces ALL data on this device with what\'s saved in the Gist'+saved+'.'
+      +(dirty?' <b>Changes made here'+here+' are replaced too.</b>':'')+' A snapshot of this device\'s data is kept in Setup → Sync and backup.';
+    buttons='<button class="btn btn-gold" onclick="answerSync(\'pull\')">Load from the Gist</button>';
+  }else if(!readable){
+    title='The Gist holds something else';
+    note='The file in your Gist'+saved+' isn\'t a tracker backup, so it can\'t be loaded here.';
+    buttons=pick('push','btn-ghost','Replace it with this device\'s data',keepSub);
+  }else{
+    title=!dirty?'The Gist has newer data':here?'Both copies have changed':'Which copy should be kept?';
+    note=dirty?'This device and the Gist'+saved+(here?' were both changed'+here:' hold different data')+'. They can\'t be merged, so choose which one to keep.'
+      :'It was saved from another device'+saved+'. Pushing would replace it with the older data on this one.';
+    buttons=pick('push','btn-ghost','Keep this device\'s data',keepSub)
+      +pick('pull','btn-ghost','Take the Gist\'s data',(dirty?'Changes made here'+(here?' since the last sync':'')+' are replaced.':'This device\'s data is replaced.')+' A snapshot is kept in Setup → Sync and backup.');
+  }
+  return new Promise(resolve=>{
+    _askResolve=resolve;
+    showModal('<div class="modal-handle"></div><div class="modal-title">'+title+'</div><div class="sync-note">'+note+'</div>'+diff+buttons
+      +'<button class="btn btn-ghost" onclick="closeModal()">'+(kind==='confirm'?'Cancel':'Decide later')+'</button>');
+  });
+}
+function answerSync(v){
+  const r=_askResolve;_askResolve=null;
+  closeModal();
+  if(r)r(v);
 }
 function syncStatusHTML(){
-  if(!isSyncConnected())return'<div style="color:var(--muted);font-size:12px">Not connected</div>';
-  const dirty=isSyncDirty();
-  const last=syncConfig.lastSyncedAt?fmtDate(syncConfig.lastSyncedAt)+' '+new Date(syncConfig.lastSyncedAt).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):'Never';
-  return'<div style="color:'+(dirty?'var(--gold)':'var(--green)')+';font-size:12px;font-weight:600">'+(dirty?'⚠ Unsynced changes on this device':'✓ Synced with the Gist')+'</div>'
-    +'<div style="color:var(--muted);font-size:11px;margin-top:2px">Last synced: '+last+'</div>';
+  const s=syncState();
+  if(s==='off')return'<div class="sync-line">Not connected</div>';
+  const last=syncConfig.lastSyncedAt?syncTime(syncConfig.lastSyncedAt):'Never';
+  const seen=_remote.state!=='unknown'?' · Gist checked: '+syncTime(_remote.at):'';
+  const extra=s==='push'&&_remote.state==='unknown'&&_remote.error?'<div class="sync-line" style="font-weight:400">'+escHTML(_remote.error)+'</div>':'';
+  return'<div class="sync-line" data-s="'+s+'">'+(s==='ok'?'✓ ':s==='unknown'?'':'⚠ ')+escHTML(syncText())+'</div>'+extra
+    +'<div style="color:var(--muted);font-size:11px;margin-top:2px">Last synced: '+last+seen+'</div>';
 }
 function syncSectionHTML(){
   const connected=isSyncConnected();
@@ -926,7 +1154,7 @@ function syncSectionHTML(){
     +'<b style="color:var(--gold)">This does not replace the JSON backup below</b> — keep making those too. '
     +'Keep the Gist ID and your token private all the same.</div>'
     +(connected?(
-      '<div style="margin-bottom:14px">'+syncStatusHTML()+'</div>'
+      '<div id="sync-status" style="margin-bottom:14px" aria-live="polite">'+syncStatusHTML()+'</div>'
       +'<div style="display:flex;gap:8px;margin-bottom:8px">'
       +'<button class="btn btn-gold" id="sync-push-btn" style="margin:0" onclick="syncPushNow()">↑ Push</button>'
       +'<button class="btn btn-ghost" id="sync-pull-btn" style="margin:0" onclick="syncPullNow()">↓ Pull</button>'
@@ -1493,7 +1721,7 @@ function renderPortBar(){
   const lock='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="11" width="14" height="9" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
   document.getElementById('port-bar').innerHTML=ports.map(p=>`<button class="port-btn ${currentPortfolio===p.id?'active':''}" style="${currentPortfolio===p.id?'color:var(--text)':''}" onclick="switchPortfolio('${p.id}')">${p.id==='all'?'':`<span class="pdot" style="background:${p.color}"></span>`}${escHTML(p.name)}</button>`).join('')
     +`<button class="port-btn" style="color:var(--muted);font-size:16px;padding:8px 10px" onclick="openAddPortfolio()" title="Add portfolio">＋</button>`
-    +`<div class="pb-tools"><button class="ib" onclick="lockApp()" title="Lock now" aria-label="Lock now">${lock}</button><button class="sw" onclick="toggleTheme()" title="Light or dark" aria-label="Switch light or dark"><i>${sun}</i></button></div>`;
+    +`<div class="pb-tools">${syncBtnHTML()}<button class="ib" onclick="lockApp()" title="Lock now" aria-label="Lock now">${lock}</button><button class="sw" onclick="toggleTheme()" title="Light or dark" aria-label="Switch light or dark"><i>${sun}</i></button></div>`;
 }
 function renderTopNav(){
   const ic=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
@@ -3884,6 +4112,7 @@ async function finishUnlock(key){
   document.getElementById('lock-error').textContent = '';
   render();
   if(isDefaultPwd()) showToast('You are using the default password — change it in Setup', true);
+  checkSync(true);
 }
 async function doUnlock(){
   const inp = document.getElementById('lock-input');
@@ -4054,6 +4283,7 @@ document.addEventListener('visibilitychange', () => {
   }
   if(autoLockDue()) lockApp();
   else if(!_unlocked && loadBio()) setTimeout(doBioUnlock, 250);
+  else checkSync();
 });
 function encryptionNoticeHTML(){
   if(HAS_SUBTLE&&dataIsEncrypted())return'<div class="enc-notice">🔒 Portfolio data, history, snapshots, the sync token and the Gist copy are encrypted (AES-256). The key is unlocked by your password or fingerprint. <b>If you forget your password, the data on this device can\'t be recovered</b> — restore from a JSON backup or the Gist.</div>';
@@ -4113,6 +4343,7 @@ function updateTargetRoi(){
 }
 function lockApp(){
   _unlocked = false;
+  resetSyncCheck(); // a sync still under way stops before it touches this device's data
   closeModal();
   clearTimeout(_chartTimer);
   // Drop every decrypted copy from memory once pending encrypted writes have used the key
