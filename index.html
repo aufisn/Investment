@@ -273,6 +273,13 @@ body{font-family:'Manrope',-apple-system,'Segoe UI',sans-serif;font-size:14px}
 .prow2 .v small{font-size:11px;color:var(--muted)}
 .pdot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}
 .ins-grid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.rpt-fh{display:flex;align-items:center;gap:10px;height:36px;margin:-8px 0 4px}
+.rpt-fh b{font-size:13px;font-weight:700;color:var(--text)}
+.rpt-fh span{font-size:12px;color:var(--muted)}
+.rpt-fh button{margin-left:auto;height:36px;border:0;background:none;padding:0 4px;font-size:12px;font-weight:600;font-family:inherit;color:var(--red);cursor:pointer}
+.rpt-fh button:disabled{visibility:hidden}
+.rpt-filters{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.rpt-filters .sel{min-width:0;width:100%}
 .cap-grid{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
 /* lock screen in the soft style */
 .lock-screen{background:var(--bg)}
@@ -307,6 +314,7 @@ body{font-family:'Manrope',-apple-system,'Segoe UI',sans-serif;font-size:14px}
   .ins-charts .chart-wrap canvas{height:200px!important;max-height:200px}
   .ins-two{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));height:100%}
   .ins-two>*{overflow-y:auto;min-height:0;margin:0}
+  .rpt-filters{grid-template-columns:repeat(4,minmax(0,1fr))}
   .cap-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:100%}
   .cap-grid>*{overflow-y:auto;min-height:0;padding:2px 4px 16px}
   .setup-body{overflow-y:auto;min-height:0;flex:1;max-width:760px;width:100%;padding:2px 4px 16px}
@@ -369,7 +377,7 @@ let anlMonthlyMode='actual';
 let anlSection='overview',setupSection='security',posSearch='',posOpen=new Set(['Overdue','Due soon','Current']);
 let cfExpanded=new Set();
 let capitalListExpanded=new Set();
-let rptFilters={portfolio:'all',year:'all',returnYear:'all',payStatus:'all',fundSource:'all'};
+let rptFilters={year:'all',returnYear:'all',payStatus:'all',fundSource:'all'};
 
 function defaultState(){return{
   odRate:4.75,
@@ -2058,9 +2066,18 @@ function positionsHTML(){
 function insTabsHTML(){
   return'<div class="seg" role="tablist">'+[['overview','Overview'],['charts','Charts'],['deals','Deals'],['reports','Reports']].map(([k,l])=>'<button class="opt'+(anlSection===k?' on':'')+'" onclick="setAnlSection(\''+k+'\')">'+l+'</button>').join('')+'</div>';
 }
+// One header for all four tabs, so the tab row stays in the same place when you move between them.
+// The line under the title is kept short enough for one line on the cover screen.
+function insHeadHTML(){
+  const isAll=currentPortfolio==='all',n=analyticsScopedInv().length,later=analyticsNotStarted().length;
+  return'<div class="page-header">'
+    +'<div class="page-eyebrow" style="color:'+(isAll?'var(--muted)':pInfo(currentPortfolio).color)+'">'+escHTML(isAll?'All Portfolios':pInfo(currentPortfolio).name)+'</div>'
+    +'<div class="page-title">Insights</div>'
+    +'<div class="page-sub">'+n+' deal'+(n!==1?'s':'')+' · '+new Date().toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})+(later?' · '+later+' not started, left out':'')+'</div></div>'
+    +insTabsHTML();
+}
 function insightsHTML(){
-  if(anlSection==='reports')return'<div style="padding-top:12px">'+insTabsHTML()+'</div>'+reportsHTML();
-  return analyticsHTML();
+  return anlSection==='reports'?insHeadHTML()+reportsHTML():analyticsHTML();
 }
 
 // DETAIL
@@ -2170,10 +2187,10 @@ function paymentsHTML(){
   <div style="height:10px"></div>`;
 }
 
-// REPORTS
+// REPORTS — the same deals as the other Insights tabs (the portfolio selected at the top, or all of
+// them), narrowed by the filters. Every figure, chart and the deal list start from getReportData().
 function getReportData(){
-  let invs=state.portfolios.flatMap(p=>pData(p.id).investments.map(i=>({...i,_pid:p.id,_pname:pInfo(p.id).name,_pcolor:pInfo(p.id).color}))).filter(hasStarted);
-  if(rptFilters.portfolio!=='all') invs=invs.filter(i=>i._pid===rptFilters.portfolio);
+  let invs=analyticsScopedInv();
   if(rptFilters.year!=='all') invs=invs.filter(i=>new Date(i.date).getFullYear()===parseInt(rptFilters.year));
   if(rptFilters.payStatus!=='all') invs=invs.filter(i=>paymentStatus(i._pid,i)===rptFilters.payStatus);
   if(rptFilters.fundSource!=='all') invs=invs.filter(i=>i.fundSource===rptFilters.fundSource);
@@ -2198,21 +2215,14 @@ function reportsHTML(){
   const totalExp=invs.reduce((s,i)=>s+expectedProfit(i),0);
   const totalOut=invs.reduce((s,i)=>s+outstandingFor(i._pid,i),0);
   const newDep=invs.reduce((s,i)=>s+newMoney(i._pid,i),0);
-  const notStartedN=state.portfolios.reduce((s,p)=>s+pData(p.id).investments.filter(isNotStarted).length,0);
-  return`<div class="page-header"><div class="page-eyebrow">Dynamic Reports</div><div class="page-title">Analysis</div><div class="page-sub">${invs.length} deal${invs.length!==1?'s':''} match filters${notStartedN?' · '+notStartedN+' not started yet, left out':''}</div></div>
-  <div class="card" style="margin-bottom:12px">
-    <div class="section-label" style="margin-bottom:8px">Filters</div>
-    <div class="sel-row">
-      <select class="sel" onchange="setRptFilter('portfolio',this.value)"><option value="all" ${rptFilters.portfolio==='all'?'selected':''}>All Portfolios</option>${state.portfolios.map(p=>`<option value="${p.id}" ${rptFilters.portfolio===p.id?'selected':''}>${p.name}</option>`).join('')}</select>
+  const scopeN=analyticsScopedInv().length,filtering=Object.values(rptFilters).some(v=>v!=='all');
+  return`<div class="card" style="margin-bottom:12px">
+    <div class="rpt-fh"><b>Filters</b><span>${filtering?invs.length+' of '+scopeN+' deal'+(scopeN!==1?'s':'')+' match':''}</span><button onclick="resetRptFilters()" ${filtering?'':'disabled'}>✕ Reset</button></div>
+    <div class="rpt-filters">
       <select class="sel" onchange="setRptFilter('fundSource',this.value)"><option value="all" ${rptFilters.fundSource==='all'?'selected':''}>All Sources</option><option value="Cash" ${rptFilters.fundSource==='Cash'?'selected':''}>Cash</option><option value="Loan" ${rptFilters.fundSource==='Loan'?'selected':''}>Loan</option><option value="OD Facility" ${rptFilters.fundSource==='OD Facility'?'selected':''}>OD Facility</option></select>
-    </div>
-    <div class="sel-row">
       <select class="sel" onchange="setRptFilter('payStatus',this.value)"><option value="all" ${rptFilters.payStatus==='all'?'selected':''}>All Statuses</option><option value="No Payment" ${rptFilters.payStatus==='No Payment'?'selected':''}>No Payment</option><option value="Partial Payment" ${rptFilters.payStatus==='Partial Payment'?'selected':''}>Partial Payment</option><option value="Full Payment" ${rptFilters.payStatus==='Full Payment'?'selected':''}>Full Payment</option></select>
       <select class="sel" onchange="setRptFilter('year',this.value)"><option value="all" ${rptFilters.year==='all'?'selected':''}>All Inv. Years</option>${years.map(y=>`<option value="${y}" ${rptFilters.year==y?'selected':''}>${y}</option>`).join('')}</select>
-    </div>
-    <div class="sel-row">
       <select class="sel" onchange="setRptFilter('returnYear',this.value)"><option value="all" ${rptFilters.returnYear==='all'?'selected':''}>All Return Years</option>${years.map(y=>`<option value="${y}" ${rptFilters.returnYear==y?'selected':''}>${y}</option>`).join('')}</select>
-      <button class="sel" style="cursor:pointer;color:var(--red)" onclick="resetRptFilters()">✕ Reset Filters</button>
     </div>
   </div>
   <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">
@@ -2259,7 +2269,7 @@ function initReportCharts(){
   if(c4) rptChartInstances.line=new Chart(c4,{type:'line',data:{labels:ll,datasets:[{label:'Cumulative (OMR)',data:ld,borderColor:'#C9A84C',backgroundColor:'rgba(201,168,76,0.1)',borderWidth:2,pointRadius:3,pointBackgroundColor:'#C9A84C',tension:0.3,fill:true}]},options:{responsive:true,plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>' OMR '+ctx.raw.toLocaleString()}}},scales:{x:{grid:{color:gc},ticks:{maxRotation:45,font:{size:9}}},y:{grid:{color:gc},ticks:{callback:v=>'OMR '+Number(v).toLocaleString()}}}}});
 }
 function setRptFilter(k,v){rptFilters[k]=v;render();}
-function resetRptFilters(){rptFilters={portfolio:'all',year:'all',returnYear:'all',payStatus:'all',fundSource:'all'};render();}
+function resetRptFilters(){rptFilters={year:'all',returnYear:'all',payStatus:'all',fundSource:'all'};render();}
 
 // DATA TAB
 // CAPITAL — the Free Capital pool: one shared cash pool across Equity, OD, Loans, and all deals
@@ -3260,7 +3270,6 @@ function analyticsHTML(){
   const dueToday=allInv.reduce((s,i)=>s+dueBy(i),0);
   const collectedDue=allInv.reduce((s,i)=>s+Math.min(receivedFor(i._pid,i),dueBy(i)),0);
   const collRate=dueToday>0?(collectedDue/dueToday*100):100;
-  const notStarted=analyticsNotStarted();
   const activeCount=allInv.filter(i=>effectiveStatus(i._pid,i)==='Active').length;
   const overdueList=allInv.filter(i=>isOverdue(i));
 
@@ -3363,13 +3372,6 @@ function analyticsHTML(){
     }).join('')
     +'</table></div>';
 
-  const anlTitle=isAll?'All Portfolios':pInfo(currentPortfolio).name;
-  const anlColor=isAll?'var(--muted)':pInfo(currentPortfolio).color;
-  const head='<div class="page-header">'
-    +'<div class="page-eyebrow" style="color:'+anlColor+'">'+escHTML(anlTitle)+'</div>'
-    +'<div class="page-title">Insights</div>'
-    +'<div class="page-sub">'+allInv.length+' deal'+(allInv.length!==1?'s':'')+' · '+new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'})+(notStarted.length?' · '+notStarted.length+' not started yet, left out of these figures':'')+'</div></div>'
-    +insTabsHTML();
   const card=(title,body,id)=>'<div class="card"><div class="chart-title">'+title+'</div><div class="scroll-in"'+(id?' id="'+id+'"':'')+'>'+body+'</div></div>';
   const cw=(title,canvas)=>'<div class="chart-wrap"><div class="chart-title">'+title+'</div>'+canvas+'</div>';
   let body;
@@ -3397,7 +3399,7 @@ function analyticsHTML(){
       +card('Needs follow-up',collectionsHTML(collectionsList(allInv)))
       +'</div>';
   }
-  return'<div class="fitpage">'+head+(anlSection==='overview'?scorecard:'')+'<div class="grow">'+body+'</div></div>';
+  return'<div class="fitpage">'+insHeadHTML()+(anlSection==='overview'?scorecard:'')+'<div class="grow">'+body+'</div></div>';
 }
 
 function initAnalyticsCharts(){
