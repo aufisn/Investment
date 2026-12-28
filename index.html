@@ -250,9 +250,11 @@ body{font-family:'Manrope',-apple-system,'Segoe UI',sans-serif;font-size:14px}
 .kchip.alarm{background:var(--red-bg);box-shadow:inset 0 0 0 1.5px var(--red)}
 .kchip.alarm small,.kchip.alarm b{color:var(--red)}
 .kchip.alarm small{font-weight:700}
+/* Received: folded, principal and profit under the total, filling two rows; unfolded, "(x profit)" in the usual tile */
 .kchip.split{grid-row:span 2;display:flex;flex-direction:column}
+.kchip.split em{display:none;color:var(--green);font-weight:600;letter-spacing:-.01em}
 .kpart{flex:1;display:flex;flex-direction:column;justify-content:center;border-top:1px solid var(--border);padding-top:7px;margin-top:7px}
-.kpart span{display:block;font-size:17px;letter-spacing:-.01em;line-height:1.3;font-variant-numeric:tabular-nums;color:var(--text)}
+.kpart span{font-size:17px;letter-spacing:-.01em;line-height:1.3;font-variant-numeric:tabular-nums;color:var(--text)}
 .kpart.profit span{color:var(--green)}
 .kstrip{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px}
 /* Positions */
@@ -297,12 +299,10 @@ body{font-family:'Manrope',-apple-system,'Segoe UI',sans-serif;font-size:14px}
 .lock-btn,.lock-bio-btn{border-radius:999px;box-shadow:var(--nus);background:var(--acc-btn);color:#1b1608}
 .lock-btn.secondary{background:var(--ctl);border:0;color:var(--text)}
 @media (min-width:720px){
-  .kstrip{grid-template-columns:repeat(3,minmax(0,1fr)) minmax(0,1.3fr) minmax(0,1fr)}
-  .kchip.split{grid-row:auto}
-  .kchip.split b{margin-bottom:auto}
-  .kpart{flex:none;flex-flow:row wrap;justify-content:space-between;align-items:baseline;column-gap:6px;padding-top:4px;margin-top:4px}
-  .kchip .kpart small{font-size:11px}
-  .kpart span{font-size:13px}
+  .kstrip{grid-template-columns:repeat(5,minmax(0,1fr))}
+  .kchip.split{grid-row:auto;display:block}
+  .kchip.split em{display:inline}
+  .kpart{display:none}
   .top-nav{width:84px;padding:12px 10px;gap:8px;border:0}
   .opt.top-nav-btn{flex:none;padding:10px 4px}
   .view{padding:0 20px 24px}
@@ -2026,7 +2026,7 @@ function positionsHTML(){
     +k('Capital working now',fmt(capitalNow),active.length+' active deal'+(active.length!==1?'s':''))
     +k('Overdue',fmt(overdueAmt),col.overdue.length?col.overdue.length+' deal'+(col.overdue.length!==1?'s':'')+' with a late payment':'Nothing late',overdueAmt>0?'alarm':'')
     +k('Due in 30 days',fmt(dueSoonAmt),col.upcoming.length+' deal'+(col.upcoming.length!==1?'s':'')+' with a payment due')
-    +'<div class="kchip split"><small>Received in '+year+'</small><b>'+fmt(ytd)+'</b>'
+    +'<div class="kchip split"><small>Received in '+year+'</small><b>'+fmt(ytd)+'</b><em>('+fmt(ytdProfit)+' profit)</em>'
       +'<div class="kpart"><small>Principal</small><span>'+fmt(ytdPrincipal)+'</span></div>'
       +'<div class="kpart profit"><small>Profit</small><span>'+fmt(ytdProfit)+'</span></div></div>'
     +k('Collected of due',cod.toFixed(0)+'%','of what was due by today')
